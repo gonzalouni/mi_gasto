@@ -18,6 +18,7 @@ class SplitVisionProvider extends ChangeNotifier {
 
   List<SplitSession> _sessions = [];
   bool _ocrAutoEnabled = true; // Feature Flag reactiva en caliente
+  Future<void> _writeQueue = Future.value();
 
   List<SplitSession> get sessions => _sessions;
   bool get ocrAutoEnabled => _ocrAutoEnabled;
@@ -108,19 +109,33 @@ class SplitVisionProvider extends ChangeNotifier {
       receiptPath: receiptPath,
     );
 
-    await SplitVisionDb.instance.upsertSession(session);
-    await load();
+    _sessions = [session, ..._sessions];
+    notifyListeners();
+    _enqueueWrite(() => SplitVisionDb.instance.upsertSession(session));
     return session;
   }
 
+  /// Actualización optimista inmediata en memoria (0 ms de lag en botones)
+  /// y persistencia encolada en SQLite en segundo plano sin re-leer toda la BD.
   Future<void> saveSession(SplitSession updated) async {
-    await SplitVisionDb.instance.upsertSession(updated);
-    await load();
+    final idx = _sessions.indexWhere((s) => s.id == updated.id);
+    if (idx >= 0) {
+      _sessions = List<SplitSession>.from(_sessions)..[idx] = updated;
+    } else {
+      _sessions = [updated, ..._sessions];
+    }
+    notifyListeners();
+    _enqueueWrite(() => SplitVisionDb.instance.upsertSession(updated));
   }
 
   Future<void> deleteSession(String id) async {
-    await SplitVisionDb.instance.deleteSession(id);
-    await load();
+    _sessions = _sessions.where((s) => s.id != id).toList();
+    notifyListeners();
+    _enqueueWrite(() => SplitVisionDb.instance.deleteSession(id));
+  }
+
+  void _enqueueWrite(Future<void> Function() task) {
+    _writeQueue = _writeQueue.then((_) => task()).catchError((_) {});
   }
 
   /// Transiciona el estado del comprobante validando la FSM formal.

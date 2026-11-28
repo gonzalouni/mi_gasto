@@ -41,7 +41,9 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
         }
 
         final currency = settings.currency;
-        final shares = HamiltonSplitter.calculateSessionShares(session);
+        final shares = _view == 'shares'
+            ? HamiltonSplitter.calculateSessionShares(session)
+            : const <String, ParticipantShare>{};
         final scheme = Theme.of(context).colorScheme;
 
         return Scaffold(
@@ -54,8 +56,12 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
             actions: [
               IconButton(
                 tooltip: 'Compartir resumen',
-                icon: const AppIcon('share'),
-                onPressed: () => _shareSummary(session, shares, currency),
+                icon: const AppIcon('upload'),
+                onPressed: () => _shareSummary(
+                  session,
+                  HamiltonSplitter.calculateSessionShares(session),
+                  currency,
+                ),
               ),
               if (!session.isConfirmed)
                 IconButton(
@@ -130,50 +136,56 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                   )
                 else
                   for (final item in session.items)
-                    _ItemAssignmentCard(
-                      session: session,
-                      item: item,
-                      currency: currency,
-                      onToggleParticipant: (participantId) =>
-                          splitProvider.toggleParticipantOnItem(
-                        sessionId: session.id,
-                        itemId: item.id,
-                        participantId: participantId,
+                    RepaintBoundary(
+                      key: ValueKey(item.id),
+                      child: _ItemAssignmentCard(
+                        session: session,
+                        item: item,
+                        currency: currency,
+                        onToggleParticipant: (participantId) =>
+                            splitProvider.toggleParticipantOnItem(
+                          sessionId: session.id,
+                          itemId: item.id,
+                          participantId: participantId,
+                        ),
+                        onDelete: session.isConfirmed
+                            ? null
+                            : () => splitProvider.removeItem(
+                                  sessionId: session.id,
+                                  itemId: item.id,
+                                ),
                       ),
-                      onDelete: session.isConfirmed
-                          ? null
-                          : () => splitProvider.removeItem(
-                                sessionId: session.id,
-                                itemId: item.id,
-                              ),
                     ),
               ] else ...[
                 for (final participant in session.participants)
-                  _ParticipantShareCard(
-                    session: session,
-                    participant: participant,
-                    share: shares[participant.id] ??
-                        ParticipantShare(
-                          participantId: participant.id,
-                          subtotalCents: 0,
-                          tipCents: 0,
-                          totalCents: 0,
-                          itemCount: 0,
-                        ),
-                    currency: currency,
-                    onRegisterPayment: () => _showPaymentDialog(
-                      context,
-                      session,
-                      participant,
-                      shares[participant.id]?.total ?? 0,
-                      currency,
-                    ),
-                    onRecordInMiGasto: () => _showRecordInMiGastoDialog(
-                      context,
-                      session,
-                      participant,
-                      shares[participant.id]?.total ?? 0,
-                      currency,
+                  RepaintBoundary(
+                    key: ValueKey(participant.id),
+                    child: _ParticipantShareCard(
+                      session: session,
+                      participant: participant,
+                      share: shares[participant.id] ??
+                          ParticipantShare(
+                            participantId: participant.id,
+                            subtotalCents: 0,
+                            tipCents: 0,
+                            totalCents: 0,
+                            itemCount: 0,
+                          ),
+                      currency: currency,
+                      onRegisterPayment: () => _showPaymentDialog(
+                        context,
+                        session,
+                        participant,
+                        shares[participant.id]?.total ?? 0,
+                        currency,
+                      ),
+                      onRecordInMiGasto: () => _showRecordInMiGastoDialog(
+                        context,
+                        session,
+                        participant,
+                        shares[participant.id]?.total ?? 0,
+                        currency,
+                      ),
                     ),
                   ),
               ],
