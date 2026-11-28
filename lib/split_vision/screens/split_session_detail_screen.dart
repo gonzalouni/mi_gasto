@@ -35,8 +35,8 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
         final session = splitProvider.byId(widget.sessionId);
         if (session == null) {
           return Scaffold(
-            appBar: AppBar(title: const Text('Mesa no encontrada')),
-            body: const Center(child: Text('La sesión ya no existe.')),
+            appBar: AppBar(title: const Text('Cuenta no encontrada')),
+            body: const Center(child: Text('La cuenta ya no existe.')),
           );
         }
 
@@ -247,11 +247,10 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Confirmar y cerrar cuenta'),
-        content: Text(
-          'La Máquina de Estados Finitos (FSM) pasará la boleta de '
-          '${session.state.code} a CONFIRMADO.\n\n'
-          'Una vez confirmada, los platos y montos quedan inmutables.',
+        title: const Text('Cerrar cuenta'),
+        content: const Text(
+          'Al cerrar la cuenta los platos y montos quedarán bloqueados para evitar cambios accidentales.\n\n'
+          '¿Deseas continuar?',
         ),
         actions: [
           TextButton(
@@ -260,7 +259,7 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Confirmar FSM'),
+            child: const Text('Cerrar cuenta'),
           ),
         ],
       ),
@@ -278,7 +277,7 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Cuenta confirmada formalmente por la FSM.'),
+          content: Text('Cuenta cerrada correctamente.'),
         ),
       );
     }
@@ -443,14 +442,14 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Cuota calculada (Hamilton): ${formatMoney(shareAmount, currency)}',
+                    'Total a pagar: ${formatMoney(shareAmount, currency)}',
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: selectedMethod,
                     decoration: const InputDecoration(
-                      labelText: 'Método de pago (Tabla O(1))',
+                      labelText: 'Método de pago',
                       border: OutlineInputBorder(),
                     ),
                     items: SplitPaymentRule.table.values
@@ -679,7 +678,7 @@ class _SessionHeaderCard extends StatelessWidget {
                   child: Text(
                     session.merchant.isNotEmpty
                         ? session.merchant
-                        : 'Mesa grupal · ${formatDate(session.createdAt, 'd MMM')}',
+                        : 'Cuenta compartida · ${formatDate(session.createdAt, 'd MMM')}',
                     style: Theme.of(context).textTheme.labelLarge,
                   ),
                 ),
@@ -693,7 +692,7 @@ class _SessionHeaderCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    'FSM: ${session.state.code}',
+                    session.isConfirmed ? 'Cerrada' : 'Abierta',
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
@@ -1002,7 +1001,7 @@ class _ParticipantShareCard extends StatelessWidget {
                   onPressed: onRegisterPayment,
                   icon: AppIcon(rule.icon, size: 18),
                   label: Text(
-                    participant.isPaid ? 'Editar pago' : 'Validar pago',
+                    participant.isPaid ? 'Editar pago' : 'Registrar pago',
                   ),
                 ),
               ],

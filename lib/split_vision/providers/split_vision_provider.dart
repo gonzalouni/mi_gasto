@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 
 import '../db/split_vision_db.dart';
 import '../models/split_models.dart';
+import '../services/split_api_client.dart';
 
 class SplitVisionProvider extends ChangeNotifier {
   static const List<int> participantPalette = [
@@ -16,12 +17,17 @@ class SplitVisionProvider extends ChangeNotifier {
     0xFF7986CB,
   ];
 
+  static const _serverUrlKey = 'server_base_url';
+
   List<SplitSession> _sessions = [];
-  bool _ocrAutoEnabled = true; // Feature Flag reactiva en caliente
+  String _serverUrl = '';
+  bool _serverConnected = false;
   Future<void> _writeQueue = Future.value();
 
   List<SplitSession> get sessions => _sessions;
-  bool get ocrAutoEnabled => _ocrAutoEnabled;
+  String get serverUrl => _serverUrl;
+  bool get serverConnected => _serverConnected;
+  bool get hasServerConfigured => _serverUrl.trim().isNotEmpty;
 
   int get activeSessionsCount =>
       _sessions.where((s) => !s.isConfirmed).length;
@@ -41,12 +47,47 @@ class SplitVisionProvider extends ChangeNotifier {
 
   Future<void> load() async {
     _sessions = await SplitVisionDb.instance.getSessions();
+    _serverUrl = await SplitVisionDb.instance.getConfig(_serverUrlKey) ?? '';
     notifyListeners();
+
+    if (_serverUrl.isNotEmpty) {
+      _serverConnected = await SplitApiClient.instance.checkHealth(_serverUrl);
+      notifyListeners();
+    }
   }
 
-  void toggleOcrFeatureFlag(bool enabled) {
-    _ocrAutoEnabled = enabled;
+  Future<bool> configureServerUrl(String url) async {
+    final cleaned = url.trim();
+    _serverUrl = cleaned;
+    await SplitVisionDb.instance.setConfig(_serverUrlKey, cleaned);
+
+    if (cleaned.isEmpty) {
+      _serverConnected = false;
+      notifyListeners();
+      return false;
+    }
+
+    _serverConnected = await SplitApiClient.instance.checkHealth(cleaned);
     notifyListeners();
+    return _serverConnected;
+  }
+
+  Future<OcrExtractionResult> scanReceiptWithBackend(String filePath) {
+    return SplitApiClient.instance.uploadReceiptForOcr(
+      rawBaseUrl: _serverUrl,
+      filePath: filePath,
+    );
+  }
+
+  Future<SplitSession?> joinSessionByCode(String code) async {
+    if (!hasServerConfigured) return null;
+    final remote = await SplitApiClient.instance.fetchSharedSession(
+      rawBaseUrl: _serverUrl,
+      code: code,
+    );
+    if (remote == null) return null;
+    await saveSession(remote);
+    return remote;
   }
 
   SplitSession? byId(String id) {
@@ -68,7 +109,7 @@ class SplitVisionProvider extends ChangeNotifier {
     final participants = <SplitParticipant>[
       const SplitParticipant(
         id: 'p_host',
-        name: 'Yo (Anfitrión)',
+        name: 'Yo',
         colorValue: 0xFF2E7D32,
         isHost: true,
         isPaid: false,
@@ -99,7 +140,7 @@ class SplitVisionProvider extends ChangeNotifier {
 
     final session = SplitSession(
       id: uuid.v4(),
-      title: title.trim().isEmpty ? 'Cuenta grupal' : title.trim(),
+      title: title.trim().isEmpty ? 'Cuenta compartida' : title.trim(),
       merchant: merchant.trim(),
       createdAt: DateTime.now(),
       state: SplitReceiptState.extraido,
@@ -111,12 +152,20 @@ class SplitVisionProvider extends ChangeNotifier {
 
     _sessions = [session, ..._sessions];
     notifyListeners();
-    _enqueueWrite(() => SplitVisionDb.instance.upsertSession(session));
+    _enqueueWrite(() async {
+      await SplitVisionDb.instance.upsertSession(session);
+      if (hasServerConfigured) {
+        await SplitApiClient.instance.syncSession(
+          rawBaseUrl: _serverUrl,
+          session: session,
+        );
+      }
+    });
     return session;
   }
 
   /// Actualización optimista inmediata en memoria (0 ms de lag en botones)
-  /// y persistencia encolada en SQLite en segundo plano sin re-leer toda la BD.
+  /// y persistencia encolada en SQLite + sincronización opcional al backend.
   Future<void> saveSession(SplitSession updated) async {
     final idx = _sessions.indexWhere((s) => s.id == updated.id);
     if (idx >= 0) {
@@ -125,7 +174,15 @@ class SplitVisionProvider extends ChangeNotifier {
       _sessions = [updated, ..._sessions];
     }
     notifyListeners();
-    _enqueueWrite(() => SplitVisionDb.instance.upsertSession(updated));
+    _enqueueWrite(() async {
+      await SplitVisionDb.instance.upsertSession(updated);
+      if (hasServerConfigured) {
+        await SplitApiClient.instance.syncSession(
+          rawBaseUrl: _serverUrl,
+          session: updated,
+        );
+      }
+    });
   }
 
   Future<void> deleteSession(String id) async {
@@ -138,17 +195,16 @@ class SplitVisionProvider extends ChangeNotifier {
     _writeQueue = _writeQueue.then((_) => task()).catchError((_) {});
   }
 
-  /// Transiciona el estado del comprobante validando la FSM formal.
+  /// Valida la transición formal de estado antes de cerrar una cuenta.
   Future<String?> transitionState(
     String sessionId,
     SplitReceiptState targetState,
   ) async {
     final session = byId(sessionId);
-    if (session == null) return 'Sesión no encontrada';
+    if (session == null) return 'Cuenta no encontrada';
 
     if (!SplitReceiptFsm.canTransition(session.state, targetState)) {
-      return 'Transición bloqueada por FSM: no se puede pasar de '
-          '${session.state.code} a ${targetState.code}.';
+      return 'Esta cuenta ya se encuentra cerrada y no puede modificarse.';
     }
 
     await saveSession(session.copyWith(state: targetState));
@@ -259,11 +315,11 @@ class SplitVisionProvider extends ChangeNotifier {
     required String voucherRef,
   }) async {
     final session = byId(sessionId);
-    if (session == null) return 'Sesión no encontrada';
+    if (session == null) return 'Cuenta no encontrada';
 
     final rule = SplitPaymentRule.of(paymentMethod);
     if (isPaid && rule.requiresEvidence && voucherRef.trim().isEmpty) {
-      return 'La regla O(1) para ${rule.label} exige ingresar código o referencia de comprobante.';
+      return 'Para pagos con ${rule.label} ingresa el código o referencia de operación.';
     }
 
     final updatedParticipants = session.participants.map((p) {
