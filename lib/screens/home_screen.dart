@@ -10,6 +10,7 @@ import '../utils/formatters.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/balance_card.dart';
 import '../widgets/transaction_tile.dart';
+import '../split_vision/screens/split_vision_home_screen.dart';
 import 'accounts_screen.dart';
 import 'add_transaction_screen.dart';
 import 'budgets_screen.dart';
@@ -154,6 +155,20 @@ class _SummaryTabState extends State<_SummaryTab> {
                 leading: const AppIcon('moneyTime'),
                 title: const Text('Movimientos recurrentes'),
                 subtitle: const Text('Gastos e ingresos programados'),
+                trailing: const AppIcon('caretRight', size: 20),
+              ),
+            ),
+            Card(
+              margin: const EdgeInsets.only(top: 8),
+              child: ListTile(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const SplitVisionHomeScreen(),
+                  ),
+                ),
+                leading: const AppIcon('foodTray'),
+                title: const Text('SplitVision · Dividir Cuenta'),
+                subtitle: const Text('Reparto justo de boletas entre amigos'),
                 trailing: const AppIcon('caretRight', size: 20),
               ),
             ),

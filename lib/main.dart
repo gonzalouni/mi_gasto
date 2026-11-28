@@ -10,6 +10,7 @@ import 'providers/recurring_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/transactions_provider.dart';
 import 'screens/home_screen.dart';
+import 'split_vision/providers/split_vision_provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,6 +31,7 @@ class MiGastoApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => TransactionsProvider()..load()),
         ChangeNotifierProvider(create: (_) => BudgetsProvider()..load()),
         ChangeNotifierProvider(create: (_) => RecurringProvider()..load()),
+        ChangeNotifierProvider(create: (_) => SplitVisionProvider()..load()),
       ],
       child: Consumer<SettingsProvider>(
         builder: (context, settings, _) {
