@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vista Previa Interactiva — MiGasto + SplitVision (Android Material 3)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --seed: #2E7D32;
+      --primary: #2E7D32;
+      --primary-container: #C8E6C9;
+      --on-primary-container: #072108;
+      --surface: #F7FBF6;
+      --card: #FFFFFF;
+      --border: #E0E7DF;
+      --text: #191D19;
+      --muted: #526052;
+      --chip-bg: #E8F3E8;
+    }
+
+    body.dark {
+      --primary: #81C784;
+      --primary-container: #1B4D20;
+      --on-primary-container: #C8E6C9;
+      --surface: #111411;
+      --card: #1A1F1A;
+      --border: #2B332B;
+      --text: #E2E6E1;
+      --muted: #9BA89B;
+      --chip-bg: #232B23;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: radial-gradient(circle at 50% 15%, #18291b 0%, #090d0a 85%);
+      font-family: 'Alata', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 32px;
+      padding: 20px;
+      color: #f1f5f9;
+    }
+
+    /* Panel lateral explicativo */
+    .side-panel {
+      max-width: 380px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .side-card {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      padding: 18px;
+    }
+    .side-badge {
+      display: inline-block;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      background: rgba(46, 125, 50, 0.3);
+      color: #81c784;
+      border: 1px solid rgba(129, 199, 132, 0.4);
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+    .side-title { font-size: 22px; margin-bottom: 6px; color: #fff; }
+    .side-desc { font-size: 13px; color: #cbd5e1; line-height: 1.5; }
+    .step-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 12.5px;
+      color: #e2e8f0;
+    }
+    .step-list li {
+      background: rgba(255,255,255,0.03);
+      padding: 8px 12px;
+      border-radius: 10px;
+      border-left: 3px solid #4caf50;
+    }
+
+    /* Marco de teléfono Android */
+    .phone-frame {
+      width: 390px;
+      height: 790px;
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 42px;
+      border: 10px solid #1e2420;
+      box-shadow: 0 30px 90px rgba(0,0,0,0.75), 0 0 0 2px rgba(255,255,255,0.08);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .status-bar {
+      height: 28px;
+      padding: 0 22px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+
+    .app-bar {
+      height: 54px;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    .app-bar-left { display: flex; align-items: center; gap: 10px; }
+    .app-bar-title { font-size: 19px; font-weight: 600; }
+    .icon-btn {
+      background: transparent;
+      border: none;
+      color: var(--text);
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 17px;
+    }
+    .icon-btn:hover { background: rgba(128,128,128,0.12); }
+
+    .screen-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 16px 88px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Tarjetas Material 3 idénticas a MiGasto */
+    .m3-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }
+    .m3-card.primary-container {
+      background: var(--primary-container);
+      color: var(--on-primary-container);
+      border: none;
+    }
+    .m3-card.clickable { cursor: pointer; transition: transform 0.12s ease; }
+    .m3-card.clickable:hover { transform: translateY(-1px); }
+
+    .balance-amount { font-size: 28px; font-weight: bold; margin: 4px 0 10px 0; }
+    .row-between { display: flex; justify-content: space-between; align-items: center; }
+    .row-gap { display: flex; align-items: center; gap: 12px; }
+
+    .avatar {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: var(--primary-container);
+      color: var(--on-primary-container);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+      font-size: 15px;
+      flex-shrink: 0;
+    }
+
+    .chip-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .m3-chip {
+      background: var(--chip-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 5px 11px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-family: 'Alata', sans-serif;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .m3-chip.selected {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+
+    .segmented {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--card);
+      flex-shrink: 0;
+    }
+    .seg-btn {
+      padding: 8px 10px;
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-family: 'Alata', sans-serif;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .seg-btn.active {
+      background: var(--primary-container);
+      color: var(--on-primary-container);
+      font-weight: bold;
+    }
+
+    .fab {
+      position: absolute;
+      right: 16px;
+      bottom: 74px;
+      background: var(--primary-container);
+      color: var(--on-primary-container);
+      border: none;
+      border-radius: 16px;
+      padding: 12px 18px;
+      font-family: 'Alata', sans-serif;
+      font-size: 14px;
+      font-weight: bold;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.22);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .bottom-nav {
+      height: 62px;
+      background: var(--card);
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      font-size: 11px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .nav-item { text-align: center; cursor: pointer; }
+    .nav-item.active { color: var(--primary); font-weight: bold; }
+
+    .btn-tonal {
+      background: var(--primary-container);
+      color: var(--on-primary-container);
+      border: none;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-family: 'Alata', sans-serif;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .btn-outline {
+      background: transparent;
+      color: var(--primary);
+      border: 1px solid var(--primary);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-family: 'Alata', sans-serif;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .fsm-pill {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(0,0,0,0.12);
+      font-weight: bold;
+    }
+
+    .toast {
+      position: absolute;
+      bottom: 72px;
+      left: 16px;
+      right: 16px;
+      background: #1e293b;
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 12px;
+      display: none;
+      z-index: 20;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- PANEL EXPLICATIVO IZQUIERDO -->
+  <div class="side-panel">
+    <div class="side-card">
+      <span class="side-badge">RAMA: feature/splitvision</span>
+      <h1 class="side-title">Simulador en Vivo: MiGasto + SplitVision</h1>
+      <p class="side-desc">
+        Esta vista previa ejecuta exactamente las pantallas y el motor de reparto de Hamilton que acabamos de integrar en Flutter/Dart dentro de <code>lib/split_vision/</code>.
+      </p>
+    </div>
+
+    <div class="side-card">
+      <div style="font-size: 14px; font-weight: bold; margin-bottom: 8px; color: #81c784;">
+        Qué puedes probar ahora mismo en el teléfono:
+      </div>
+      <ul class="step-list">
+        <li><strong>1. Entrar a SplitVision:</strong> Haz clic en la tarjeta <em>"SplitVision · Dividir Cuenta"</em> en la pantalla principal de MiGasto.</li>
+        <li><strong>2. Asignar Platos en Vivo:</strong> Entra a <em>"Cena Viernes con Amigos"</em> y toca los chips de <strong>Yo</strong>, <strong>Andrés</strong> o <strong>Valeria</strong> en cualquier plato para ver cómo el algoritmo de Hamilton recalcula al centavo.</li>
+        <li><strong>3. Validar Pagos O(1) y Exportar a MiGasto:</strong> Cambia a la pestaña <strong>Cobros</strong> y pulsa <em>"Guardar en MiGasto"</em> para registrar tu cuota directamente en el balance mensual de la app.</li>
+      </ul>
+      <div style="margin-top: 12px;">
+        <button class="btn-tonal" onclick="document.body.classList.toggle('dark')" style="width: 100%; padding: 9px; font-size: 13px;">
+          🌗 Alternar Tema Claro / Oscuro (Material 3)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TELÉFONO INTERACTIVO -->
+  <div class="phone-frame">
+    <div class="status-bar">
+      <span>19:58</span>
+      <span>5G · 100% 🔋</span>
+    </div>
+
+    <!-- PANTALLA 1: HOME DE MIGASTO -->
+    <div id="scr-home" style="display:flex; flex-direction:column; flex:1; overflow:hidden;">
+      <div class="app-bar">
+        <span class="app-bar-title">MiGasto</span>
+        <span style="font-size: 12px; color: var(--muted);">Noviembre 2026</span>
+      </div>
+      <div class="screen-body">
+        <div class="m3-card primary-container">
+          <div style="font-size: 12px; opacity: 0.85;">Balance del mes</div>
+          <div class="balance-amount" id="home-balance">S/ 1,850.00</div>
+          <div class="row-between" style="font-size: 12.5px;">
+            <span>↑ Ingresos: <strong>S/ 3,200.00</strong></span>
+            <span>↓ Gastos: <strong id="home-expense">S/ 1,350.00</strong></span>
+          </div>
+        </div>
+
+        <div class="m3-card">
+          <div class="row-between">
+            <div class="row-gap">
+              <div class="avatar">⏱</div>
+              <div>
+                <div style="font-size: 14px; font-weight: bold;">Movimientos recurrentes</div>
+                <div style="font-size: 12px; color: var(--muted);">Gastos e ingresos programados</div>
+              </div>
+            </div>
+            <span>›</span>
+          </div>
+        </div>
+
+        <!-- NUEVO PUNTO DE ENTRADA SPLITVISION -->
+        <div class="m3-card clickable" onclick="navTo('scr-split-home')" style="border: 1.5px solid var(--primary);">
+          <div class="row-between">
+            <div class="row-gap">
+              <div class="avatar" style="background: var(--primary); color: #fff;">🍽</div>
+              <div>
+                <div style="font-size: 14px; font-weight: bold;">SplitVision · Dividir Cuenta</div>
+                <div style="font-size: 12px; color: var(--muted);">Reparto justo de boletas entre amigos</div>
+              </div>
+            </div>
+            <span style="font-size: 18px; font-weight: bold; color: var(--primary);">›</span>
+          </div>
+        </div>
+
+        <div style="font-size: 13px; color: var(--muted); margin-top: 6px;">Movimientos recientes</div>
+        <div id="tx-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+      </div>
+    </div>
+
+    <!-- PANTALLA 2: HOME DE SPLITVISION -->
+    <div id="scr-split-home" style="display:none; flex-direction:column; flex:1; overflow:hidden;">
+      <div class="app-bar">
+        <div class="app-bar-left">
+          <button class="icon-btn" onclick="navTo('scr-home')">←</button>
+          <span class="app-bar-title">SplitVision · Dividir Cuenta</span>
+        </div>
+      </div>
+      <div class="screen-body">
+        <div class="m3-card primary-container">
+          <div style="font-size: 12px;">Por cobrar en mesas activas (1)</div>
+          <div class="balance-amount" id="pending-collect">S/ 61.33</div>
+          <div style="font-size: 11.5px; opacity: 0.9;">
+            Reparto exacto al centavo con algoritmo de Hamilton y control FSM.
+          </div>
+          <hr style="border:none; border-top:1px solid rgba(0,0,0,0.12); margin:10px 0;" />
+          <div class="row-between">
+            <span id="ocr-flag-label" style="font-size: 12px; font-weight: bold;">
+              Feature Flag: OCR Automático Activo
+            </span>
+            <input type="checkbox" id="ocr-toggle" checked onchange="toggleOcrFlag(this.checked)" />
+          </div>
+        </div>
+
+        <div class="row-between" style="margin-top: 4px;">
+          <span style="font-size: 14px; font-weight: bold;">Mesas y boletas grupales</span>
+          <span style="font-size: 11.5px; color: var(--muted);">1 registrada</span>
+        </div>
+
+        <div class="m3-card clickable" onclick="navTo('scr-split-detail')">
+          <div class="row-between">
+            <div class="row-gap">
+              <div class="avatar">🍕</div>
+              <div>
+                <div style="font-size: 14px; font-weight: bold;">Cena Viernes con Amigos</div>
+                <div style="font-size: 11.5px; color: var(--muted);" id="session-subtitle">
+                  La Trattoria Artesanal · 2/3 pagados · EXTRAIDO
+                </div>
+              </div>
+            </div>
+            <div style="text-align:right;">
+              <div style="font-size: 14px; font-weight: bold;" id="session-list-total">S/ 196.35</div>
+              <span style="font-size: 11px; color: var(--primary);">Abrir ›</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PANTALLA 3: DETALLE DE MESA SPLITVISION -->
+    <div id="scr-split-detail" style="display:none; flex-direction:column; flex:1; overflow:hidden;">
+      <div class="app-bar">
+        <div class="app-bar-left">
+          <button class="icon-btn" onclick="navTo('scr-split-home')">←</button>
+          <span class="app-bar-title">Cena Viernes con Amigos</span>
+        </div>
+        <div>
+          <button class="icon-btn" title="Confirmar FSM" onclick="confirmFsm()">✓</button>
+        </div>
+      </div>
+      <div class="screen-body">
+        <div class="m3-card primary-container">
+          <div class="row-between">
+            <span style="font-size: 12px;">La Trattoria Artesanal</span>
+            <span class="fsm-pill" id="detail-fsm-badge">FSM: EXTRAIDO</span>
+          </div>
+          <div class="balance-amount" id="detail-total">S/ 196.35</div>
+          <div class="row-between" style="font-size: 12px;">
+            <span id="detail-subtotal">Subtotal: S/ 178.50</span>
+            <span id="detail-tip">Propina (10%): S/ 17.85</span>
+          </div>
+          <div class="chip-wrap">
+            <button class="m3-chip" onclick="setTip(0)" id="tip-0">Propina 0%</button>
+            <button class="m3-chip" onclick="setTip(5)" id="tip-5">Propina 5%</button>
+            <button class="m3-chip selected" onclick="setTip(10)" id="tip-10">Propina 10%</button>
+            <button class="m3-chip" onclick="setTip(15)" id="tip-15">Propina 15%</button>
+          </div>
+        </div>
+
+        <div class="segmented">
+          <button class="seg-btn active" id="tab-btn-items" onclick="switchDetailTab('items')">
+            🍽 Platos (5)
+          </button>
+          <button class="seg-btn" id="tab-btn-shares" onclick="switchDetailTab('shares')">
+            💳 Cobros (2/3)
+          </button>
+        </div>
+
+        <div id="detail-items-container" style="display:flex; flex-direction:column; gap:8px;"></div>
+        <div id="detail-shares-container" style="display:none; flex-direction:column; gap:8px;"></div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <div class="bottom-nav">
+      <div class="nav-item active" onclick="navTo('scr-home')">🏠<div>Resumen</div></div>
+      <div class="nav-item">📊<div>Reportes</div></div>
+      <div class="nav-item">📋<div>Presup.</div></div>
+      <div class="nav-item">🏦<div>Cuentas</div></div>
+      <div class="nav-item">⚙️<div>Ajustes</div></div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      baseExpense: 1350.0,
+      tipPercent: 10,
+      fsmState: 'EXTRAIDO',
+      transactions: [
+        { title: 'Supermercado Metro', cat: 'Comida', amount: -145.20 },
+        { title: 'Recarga Combustible', cat: 'Transporte', amount: -90.00 },
+      ],
+      participants: [
+        { id: 'p_host', name: 'Yo (Anfitrión)', color: '#2E7D32', isHost: true, isPaid: true, method: 'YAPE', voucher: 'OP-849201', recorded: false },
+        { id: 'p_2', name: 'Andrés', color: '#1976D2', isHost: false, isPaid: false, method: 'YAPE', voucher: '', recorded: false },
+        { id: 'p_3', name: 'Valeria', color: '#8E24AA', isHost: false, isPaid: true, method: 'PLIN', voucher: 'PLIN-3319', recorded: false },
+      ],
+      items: [
+        { id: 'i1', name: 'Pizza Pepperoni Grande', qty: 1, price: 48.50, assigned: ['p_host', 'p_2', 'p_3'] },
+        { id: 'i2', name: 'Lasagna Bolognesa', qty: 1, price: 34.00, assigned: ['p_host'] },
+        { id: 'i3', name: 'Fettuccine Alfredo', qty: 1, price: 32.00, assigned: ['p_2'] },
+        { id: 'i4', name: 'Ensalada César & Bebida', qty: 1, price: 28.00, assigned: ['p_3'] },
+        { id: 'i5', name: 'Jarra Sangría Casa 1L', qty: 1, price: 36.00, assigned: ['p_host', 'p_2', 'p_3'] },
+      ]
+    };
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => { t.style.display = 'none'; }, 2800);
+    }
+
+    function navTo(screenId) {
+      ['scr-home', 'scr-split-home', 'scr-split-detail'].forEach(id => {
+        document.getElementById(id).style.display = (id === screenId) ? 'flex' : 'none';
+      });
+      renderAll();
+    }
+
+    function toggleOcrFlag(enabled) {
+      document.getElementById('ocr-flag-label').textContent = enabled
+        ? 'Feature Flag: OCR Automático Activo'
+        : 'Feature Flag: Modo Manual (Contingencia)';
+      showToast(enabled ? 'OCR Automático habilitado en 0 ms' : 'Contingencia: Modo Manual activado en caliente');
+    }
+
+    // Algoritmo de Resto Mayor de Hamilton en centavos
+    function distributeHamilton(totalCents, weightsMap) {
+      const ids = Object.keys(weightsMap);
+      const totalWeight = ids.reduce((acc, k) => acc + weightsMap[k], 0);
+      if (totalWeight <= 0) return Object.fromEntries(ids.map(k => [k, 0]));
+
+      const floors = {};
+      const rems = [];
+      let sumFloors = 0;
+
+      for (const id of ids) {
+        const exact = (totalCents * weightsMap[id]) / totalWeight;
+        const fl = Math.floor(exact);
+        floors[id] = fl;
+        sumFloors += fl;
+        rems.push({ id, rem: exact - fl });
+      }
+
+      let missing = totalCents - sumFloors;
+      rems.sort((a, b) => b.rem - a.rem);
+      for (let i = 0; i < missing; i++) {
+        floors[rems[i].id]++;
+      }
+      return floors;
+    }
+
+    function calculateShares() {
+      const subtotals = Object.fromEntries(state.participants.map(p => [p.id, 0]));
+      for (const item of state.items) {
+        const cents = Math.round(item.qty * item.price * 100);
+        const weights = {};
+        item.assigned.forEach(id => { weights[id] = 1; });
+        const split = distributeHamilton(cents, weights);
+        for (const [id, val] of Object.entries(split)) {
+          subtotals[id] = (subtotals[id] || 0) + val;
+        }
+      }
+      const totalSubCents = Object.values(subtotals).reduce((a, b) => a + b, 0);
+      const totalTipCents = Math.round(totalSubCents * (state.tipPercent / 100));
+      const tips = distributeHamilton(totalTipCents, subtotals);
+
+      const shares = {};
+      for (const p of state.participants) {
+        const s = subtotals[p.id] || 0;
+        const t = tips[p.id] || 0;
+        shares[p.id] = { subtotal: s / 100, tip: t / 100, total: (s + t) / 100 };
+      }
+      return {
+        subtotal: totalSubCents / 100,
+        tip: totalTipCents / 100,
+        total: (totalSubCents + totalTipCents) / 100,
+        shares
+      };
+    }
+
+    function toggleAssign(itemId, participantId) {
+      if (state.fsmState === 'CONFIRMADO') {
+        showToast('FSM: La cuenta está CONFIRMADA e inmutable.');
+        return;
+      }
+      const item = state.items.find(i => i.id === itemId);
+      if (!item) return;
+      if (item.assigned.includes(participantId)) {
+        if (item.assigned.length > 1) {
+          item.assigned = item.assigned.filter(id => id !== participantId);
+        } else {
+          showToast('Cada plato debe tener al menos 1 responsable.');
+        }
+      } else {
+        item.assigned.push(participantId);
+      }
+      renderAll();
+    }
+
+    function setTip(pct) {
+      if (state.fsmState === 'CONFIRMADO') return;
+      state.tipPercent = pct;
+      [0, 5, 10, 15].forEach(p => {
+        document.getElementById('tip-' + p).classList.toggle('selected', p === pct);
+      });
+      renderAll();
+    }
+
+    function switchDetailTab(tab) {
+      document.getElementById('tab-btn-items').classList.toggle('active', tab === 'items');
+      document.getElementById('tab-btn-shares').classList.toggle('active', tab === 'shares');
+      document.getElementById('detail-items-container').style.display = (tab === 'items') ? 'flex' : 'none';
+      document.getElementById('detail-shares-container').style.display = (tab === 'shares') ? 'flex' : 'none';
+    }
+
+    function togglePaid(participantId) {
+      const p = state.participants.find(x => x.id === participantId);
+      if (!p) return;
+      p.isPaid = !p.isPaid;
+      if (p.isPaid && !p.voucher) p.voucher = 'YAPE-90412';
+      showToast(p.isPaid ? `Pago de ${p.name} validado con regla O(1)` : `Pago de ${p.name} marcado como pendiente`);
+      renderAll();
+    }
+
+    function recordInMiGasto(participantId, amount) {
+      const p = state.participants.find(x => x.id === participantId);
+      if (!p || p.recorded) return;
+      p.recorded = true;
+      state.baseExpense += amount;
+      state.transactions.unshift({
+        title: 'SplitVision: Cena Viernes (La Trattoria)',
+        cat: 'Comida · Billetera digital',
+        amount: -amount
+      });
+      showToast(`S/ ${amount.toFixed(2)} registrado en tu balance personal de MiGasto`);
+      renderAll();
+    }
+
+    function confirmFsm() {
+      if (state.fsmState === 'CONFIRMADO') {
+        showToast('FSM: La boleta ya se encuentra en estado terminal CONFIRMADO.');
+        return;
+      }
+      state.fsmState = 'CONFIRMADO';
+      showToast('FSM: Transición EXTRAIDO -> CONFIRMADO exitosa.');
+      renderAll();
+    }
+
+    function renderAll() {
+      const calc = calculateShares();
+      const paidCount = state.participants.filter(p => p.isPaid).length;
+
+      // Home MiGasto
+      const balance = 3200.0 - state.baseExpense;
+      document.getElementById('home-balance').textContent = `S/ ${balance.toFixed(2)}`;
+      document.getElementById('home-expense').textContent = `S/ ${state.baseExpense.toFixed(2)}`;
+
+      const txContainer = document.getElementById('tx-list');
+      txContainer.innerHTML = state.transactions.map(t => `
+        <div class="m3-card">
+          <div class="row-between">
+            <div class="row-gap">
+              <div class="avatar">🍴</div>
+              <div>
+                <div style="font-size: 13.5px; font-weight: bold;">${t.title}</div>
+                <div style="font-size: 11.5px; color: var(--muted);">${t.cat}</div>
+              </div>
+            </div>
+            <div style="font-size: 13.5px; font-weight: bold; color: #d32f2f;">
+              - S/ ${Math.abs(t.amount).toFixed(2)}
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+      // Split Home
+      let pending = 0;
+      state.participants.forEach(p => { if (!p.isPaid) pending += calc.shares[p.id].total; });
+      document.getElementById('pending-collect').textContent = `S/ ${pending.toFixed(2)}`;
+      document.getElementById('session-subtitle').textContent =
+        `La Trattoria Artesanal · ${paidCount}/${state.participants.length} pagados · ${state.fsmState}`;
+      document.getElementById('session-list-total').textContent = `S/ ${calc.total.toFixed(2)}`;
+
+      // Detail Header
+      document.getElementById('detail-fsm-badge').textContent = `FSM: ${state.fsmState}`;
+      document.getElementById('detail-total').textContent = `S/ ${calc.total.toFixed(2)}`;
+      document.getElementById('detail-subtotal').textContent = `Subtotal: S/ ${calc.subtotal.toFixed(2)}`;
+      document.getElementById('detail-tip').textContent = `Propina (${state.tipPercent}%): S/ ${calc.tip.toFixed(2)}`;
+      document.getElementById('tab-btn-shares').textContent = `💳 Cobros (${paidCount}/${state.participants.length})`;
+
+      // Items list
+      const itemsBox = document.getElementById('detail-items-container');
+      itemsBox.innerHTML = state.items.map(item => {
+        const perPerson = item.price / item.assigned.length;
+        const chips = state.participants.map(p => {
+          const sel = item.assigned.includes(p.id) ? 'selected' : '';
+          return `<button class="m3-chip ${sel}" onclick="toggleAssign('${item.id}', '${p.id}')">${p.name}</button>`;
+        }).join('');
+        return `
+          <div class="m3-card">
+            <div class="row-between">
+              <div>
+                <div style="font-size: 14px; font-weight: bold;">${item.qty}x ${item.name}</div>
+                <div style="font-size: 11.5px; color: var(--muted);">
+                  S/ ${perPerson.toFixed(2)} c/u · Compartido entre ${item.assigned.length}
+                </div>
+              </div>
+              <div style="font-size: 14px; font-weight: bold;">S/ ${item.price.toFixed(2)}</div>
+            </div>
+            <div class="chip-wrap">${chips}</div>
+          </div>
+        `;
+      }).join('');
+
+      // Shares list
+      const sharesBox = document.getElementById('detail-shares-container');
+      sharesBox.innerHTML = state.participants.map(p => {
+        const sh = calc.shares[p.id];
+        return `
+          <div class="m3-card">
+            <div class="row-between">
+              <div class="row-gap">
+                <div class="avatar" style="background:${p.color}22; color:${p.color};">${p.name[0]}</div>
+                <div>
+                  <div style="font-size: 14px; font-weight: bold;">${p.name}</div>
+                  <div style="font-size: 11px; color: var(--muted);">
+                    Consumo: S/ ${sh.subtotal.toFixed(2)} + Propina: S/ ${sh.tip.toFixed(2)}
+                  </div>
+                </div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-size: 15px; font-weight: bold;">S/ ${sh.total.toFixed(2)}</div>
+                <span style="font-size: 10.5px; font-weight: bold; color: ${p.isPaid ? '#2E7D32' : '#E65100'};">
+                  ${p.isPaid ? '✓ Pagado (' + p.method + ')' : '⏳ Pendiente'}
+                </span>
+              </div>
+            </div>
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+              ${p.isHost ? `
+                <button class="btn-outline" onclick="recordInMiGasto('${p.id}', ${sh.total})" ${p.recorded ? 'disabled style="opacity:0.5"' : ''}>
+                  ${p.recorded ? '✓ Guardado en MiGasto' : '📥 Guardar en MiGasto'}
+                </button>
+              ` : ''}
+              <button class="btn-tonal" onclick="togglePaid('${p.id}')">
+                ${p.isPaid ? 'Editar pago' : 'Validar pago O(1)'}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    renderAll();
+  </script>
+</body>
+</html>
