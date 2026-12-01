@@ -87,7 +87,7 @@ class ReportsScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 16),
-            _sectionTitle(context, 'Gastos por categoría'),
+            _chartTitle(context, 'Gastos por categoría'),
             if (expenseTotal == 0)
               const _NoData()
             else ...[
@@ -104,27 +104,27 @@ class ReportsScreen extends StatelessWidget {
                 ),
             ],
             const SizedBox(height: 24),
-            _sectionTitle(context, 'Gastos por día'),
+            _chartTitle(context, 'Gastos por día'),
             if (expenseTotal == 0)
               const _NoData()
             else
               const SizedBox(height: 200, child: _DailyBarChart()),
             const SizedBox(height: 24),
-            _sectionTitle(context, 'Calendario de gastos'),
+            _chartTitle(context, 'Calendario de gastos'),
             if (expenseTotal == 0)
               const _NoData()
             else
               _ExpenseCalendar(month: month, byDay: transactions.expenseByDay),
             const SizedBox(height: 24),
-            _sectionTitle(
+            _chartTitle(
                 context, 'Tendencia de gastos (últimos $_trendMonths meses)'),
             _TrendChart(data: expenseTrend, color: Colors.red.shade700),
             const SizedBox(height: 24),
-            _sectionTitle(
+            _chartTitle(
                 context, 'Tendencia de ingresos (últimos $_trendMonths meses)'),
             _TrendChart(data: incomeTrend, color: Colors.green.shade700),
             const SizedBox(height: 24),
-            _sectionTitle(context, 'Flujo de dinero'),
+            _chartTitle(context, 'Flujo de dinero'),
             _CashFlowChart(income: incomeTrend, expense: expenseTrend),
             const SizedBox(height: 8),
             const Row(
@@ -136,7 +136,7 @@ class ReportsScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 24),
-            _sectionTitle(context, 'Resumen de ingresos'),
+            _chartTitle(context, 'Resumen de ingresos'),
             if (incomeTotal == 0)
               const _NoData()
             else ...[
@@ -187,10 +187,18 @@ class ReportsScreen extends StatelessWidget {
     );
   }
 
-  Widget _sectionTitle(BuildContext context, String title) => Padding(
-        padding: const EdgeInsets.only(bottom: 20),
+  Widget _sectionTitle(
+    BuildContext context,
+    String title, {
+    double bottom = 20,
+  }) =>
+      Padding(
+        padding: EdgeInsets.only(bottom: bottom),
         child: Text(title, style: Theme.of(context).textTheme.titleMedium),
       );
+
+  Widget _chartTitle(BuildContext context, String title) =>
+      _sectionTitle(context, title, bottom: 36);
 
   Future<void> _exportReport(BuildContext context,
       {required bool asPdf}) async {

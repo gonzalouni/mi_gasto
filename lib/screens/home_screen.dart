@@ -25,36 +25,121 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with SingleTickerProviderStateMixin {
   int _index = 0;
+  int? _previousIndex;
+  int _direction = 1;
+  late final AnimationController _controller;
 
-  static const _titles = ['MiGasto', 'Reportes', 'Presupuestos', 'Cuentas', 'Ajustes'];
+  static const _titles = [
+    'MiGasto',
+    'Reportes',
+    'Presupuestos',
+    'Cuentas',
+    'Ajustes',
+  ];
+
+  static const List<Widget> _pages = [
+    _SummaryTab(),
+    ReportsScreen(),
+    BudgetsScreen(),
+    AccountsScreen(),
+    SettingsScreen(),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+      value: 1,
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && _previousIndex != null) {
+          setState(() => _previousIndex = null);
+        }
+      });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _goTo(int index) {
+    if (index == _index) return;
+    FocusScope.of(context).unfocus();
+    _controller.stop();
+    setState(() {
+      _previousIndex = _index;
+      _direction = index > _index ? 1 : -1;
+      _index = index;
+    });
+    _controller.forward(from: 0);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      const _SummaryTab(),
-      const ReportsScreen(),
-      const BudgetsScreen(),
-      const AccountsScreen(),
-      const SettingsScreen(),
-    ];
     return Scaffold(
-      appBar: AppBar(title: Text(_titles[_index])),
-      body: pages[_index],
-      floatingActionButton: _index == 0
-          ? FloatingActionButton.extended(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                    builder: (_) => const AddTransactionScreen()),
+      appBar: AppBar(
+        title: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 200),
+          child: Text(
+            _titles[_index],
+            key: ValueKey(_index),
+          ),
+        ),
+      ),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          for (var i = 0; i < _pages.length; i++)
+            if (i != _index)
+              _AnimatedPage(
+                key: ValueKey(i),
+                controller: _controller,
+                isCurrent: false,
+                isPrevious: i == _previousIndex,
+                direction: _direction,
+                child: _pages[i],
               ),
-              icon: const AppIcon('add'),
-              label: const Text('Añadir'),
-            )
-          : null,
+          _AnimatedPage(
+            key: ValueKey(_index),
+            controller: _controller,
+            isCurrent: true,
+            isPrevious: false,
+            direction: _direction,
+            child: _pages[_index],
+          ),
+        ],
+      ),
+      floatingActionButton: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 200),
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: animation,
+            child: child,
+          ),
+        ),
+        child: _index == 0
+            ? FloatingActionButton.extended(
+                key: const ValueKey('fab_add'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const AddTransactionScreen(),
+                  ),
+                ),
+                icon: const AppIcon('add'),
+                label: const Text('Añadir'),
+              )
+            : const SizedBox.shrink(key: ValueKey('fab_empty')),
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (value) => setState(() => _index = value),
+        onDestinationSelected: _goTo,
         destinations: [
           NavigationDestination(
             icon: AppIcon('home'),
@@ -78,6 +163,64 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _AnimatedPage extends StatelessWidget {
+  const _AnimatedPage({
+    super.key,
+    required this.child,
+    required this.controller,
+    required this.isCurrent,
+    required this.isPrevious,
+    required this.direction,
+  });
+
+  final Widget child;
+  final AnimationController controller;
+  final bool isCurrent;
+  final bool isPrevious;
+  final int direction;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: controller,
+      child: child,
+      builder: (context, child) {
+        final t = Curves.easeInOutCubic.transform(controller.value);
+        final double opacity;
+        final Offset offset;
+
+        if (isCurrent) {
+          opacity = t;
+          offset = Offset(0.22 * direction * (1 - t), 0);
+        } else if (isPrevious) {
+          opacity = 1 - t;
+          offset = Offset(-0.12 * direction * t, 0);
+        } else {
+          opacity = 0;
+          offset = Offset.zero;
+        }
+
+        return TickerMode(
+          enabled: isCurrent || isPrevious,
+          child: IgnorePointer(
+            ignoring: !isCurrent,
+            child: ExcludeSemantics(
+              excluding: !isCurrent,
+              child: Opacity(
+                opacity: opacity.clamp(0.0, 1.0),
+                child: FractionalTranslation(
+                  translation: offset,
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
