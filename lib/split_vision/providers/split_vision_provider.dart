@@ -31,6 +31,7 @@ class SplitVisionProvider extends ChangeNotifier {
   List<CloudEventSummary> _cloudEvents = [];
   List<CloudInvitation> _invitations = [];
   bool _loadingCloud = false;
+  bool _initialized = false;
   Future<void> _writeQueue = Future.value();
 
   List<SplitSession> get sessions => _sessions;
@@ -39,6 +40,7 @@ class SplitVisionProvider extends ChangeNotifier {
   bool get hasServerConfigured => _serverUrl.trim().isNotEmpty;
   SplitAuthSession? get authSession => _authSession;
   bool get isAuthenticated => _authSession != null;
+  bool get isInitialized => _initialized;
   String? get currentUsername => _authSession?.username;
   List<CloudEventSummary> get cloudEvents => _cloudEvents;
   List<CloudInvitation> get invitations => _invitations;
@@ -68,6 +70,7 @@ class SplitVisionProvider extends ChangeNotifier {
         : savedUrl;
     final savedAuth = await SplitVisionDb.instance.getConfig(_authSessionKey);
     _authSession = SplitAuthSession.fromJsonString(savedAuth);
+    _initialized = true;
     notifyListeners();
 
     if (_serverUrl.isNotEmpty) {

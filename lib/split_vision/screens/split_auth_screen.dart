@@ -5,13 +5,18 @@ import 'package:provider/provider.dart';
 import '../../widgets/app_icon.dart';
 import '../providers/split_vision_provider.dart';
 
-/// Pantalla moderna de autenticación para SplitVision:
+/// Pantalla moderna de autenticación general para MiGasto:
 /// - Iniciar sesión: DNI (8 dígitos) + Contraseña
 /// - Registro: DNI + Teléfono + Nombre/Usuario + Contraseña
 class SplitAuthScreen extends StatefulWidget {
-  const SplitAuthScreen({super.key, this.onConfigureServer});
+  const SplitAuthScreen({
+    super.key,
+    this.onConfigureServer,
+    this.showBackButton = false,
+  });
 
   final VoidCallback? onConfigureServer;
+  final bool showBackButton;
 
   @override
   State<SplitAuthScreen> createState() => _SplitAuthScreenState();
@@ -99,6 +104,91 @@ class _SplitAuthScreenState extends State<SplitAuthScreen> {
     });
   }
 
+  Future<void> _openServerDialog() async {
+    if (widget.onConfigureServer != null) {
+      widget.onConfigureServer!();
+      return;
+    }
+    final provider = context.read<SplitVisionProvider>();
+    final urlCtrl = TextEditingController(text: provider.serverUrl);
+    var testing = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Conexión con servidor'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: urlCtrl,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'URL del servidor',
+                  hintText: SplitVisionProvider.defaultCloudUrl,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ActionChip(
+                    label: const Text('Nube (Railway)'),
+                    onPressed: testing
+                        ? null
+                        : () =>
+                            urlCtrl.text = SplitVisionProvider.defaultCloudUrl,
+                  ),
+                  ActionChip(
+                    label: const Text('Emulador local (10.0.2.2:3000)'),
+                    onPressed: testing
+                        ? null
+                        : () => urlCtrl.text = 'http://10.0.2.2:3000',
+                  ),
+                ],
+              ),
+              if (testing) ...[
+                const SizedBox(height: 12),
+                const LinearProgressIndicator(),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: testing ? null : () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: testing
+                  ? null
+                  : () async {
+                      setDialogState(() => testing = true);
+                      final ok = await provider.configureServerUrl(urlCtrl.text);
+                      if (!ctx.mounted) return;
+                      Navigator.of(dialogCtx).pop();
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            ok
+                                ? 'Conectado al servidor correctamente.'
+                                : 'No se pudo conectar al servidor.',
+                          ),
+                        ),
+                      );
+                    },
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -109,17 +199,19 @@ class _SplitAuthScreenState extends State<SplitAuthScreen> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        leading: IconButton(
-          icon: const AppIcon('arrowLeft'),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
+        automaticallyImplyLeading: false,
+        leading: widget.showBackButton
+            ? IconButton(
+                icon: const AppIcon('arrowLeft'),
+                onPressed: () => Navigator.of(context).pop(),
+              )
+            : null,
         actions: [
-          if (widget.onConfigureServer != null)
-            IconButton(
-              tooltip: 'Configurar servidor',
-              icon: const AppIcon('settings'),
-              onPressed: widget.onConfigureServer,
-            ),
+          IconButton(
+            tooltip: 'Configurar servidor',
+            icon: const AppIcon('settings'),
+            onPressed: _openServerDialog,
+          ),
         ],
       ),
       body: SafeArea(
@@ -155,7 +247,7 @@ class _SplitAuthScreenState extends State<SplitAuthScreen> {
                         ],
                       ),
                       child: const Icon(
-                        Icons.groups_rounded,
+                        Icons.account_balance_wallet_rounded,
                         color: Colors.white,
                         size: 34,
                       ),
@@ -163,7 +255,7 @@ class _SplitAuthScreenState extends State<SplitAuthScreen> {
                   ),
                   const SizedBox(height: 18),
                   Text(
-                    'SplitVision',
+                    'MiGasto',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.headlineMedium?.copyWith(
                       fontWeight: FontWeight.w800,
@@ -173,8 +265,8 @@ class _SplitAuthScreenState extends State<SplitAuthScreen> {
                   const SizedBox(height: 6),
                   Text(
                     _isRegister
-                        ? 'Crea tu cuenta para compartir gastos y boletas con tu grupo.'
-                        : 'Inicia sesión con tu DNI para ver tus grupos y boletas.',
+                        ? 'Crea tu cuenta para gestionar tus finanzas y dividir gastos con tu grupo.'
+                        : 'Inicia sesión con tu DNI para acceder a tus finanzas y grupos.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: scheme.onSurfaceVariant,

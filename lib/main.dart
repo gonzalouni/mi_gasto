@@ -11,6 +11,7 @@ import 'providers/settings_provider.dart';
 import 'providers/transactions_provider.dart';
 import 'screens/home_screen.dart';
 import 'split_vision/providers/split_vision_provider.dart';
+import 'split_vision/screens/split_auth_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -58,10 +59,28 @@ class MiGastoApp extends StatelessWidget {
               GlobalWidgetsLocalizations.delegate,
               GlobalCupertinoLocalizations.delegate,
             ],
-            home: const HomeScreen(),
+            home: const _MiGastoAuthGate(),
           );
         },
       ),
     );
+  }
+}
+
+class _MiGastoAuthGate extends StatelessWidget {
+  const _MiGastoAuthGate();
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<SplitVisionProvider>();
+    if (!auth.isInitialized) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (!auth.isAuthenticated) {
+      return const SplitAuthScreen(showBackButton: false);
+    }
+    return const HomeScreen();
   }
 }

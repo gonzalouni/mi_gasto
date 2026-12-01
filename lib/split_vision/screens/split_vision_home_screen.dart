@@ -68,7 +68,11 @@ class SplitVisionHomeScreen extends StatelessWidget {
               IconButton(
                 tooltip: 'Cerrar sesión',
                 icon: const Icon(Icons.logout_rounded),
-                onPressed: () => splitProvider.logout(),
+                onPressed: () async {
+                  await splitProvider.logout();
+                  if (!context.mounted) return;
+                  Navigator.of(context).popUntil((route) => route.isFirst);
+                },
               ),
             ],
           ),
