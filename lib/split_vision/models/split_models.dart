@@ -4,7 +4,7 @@ import 'dart:convert';
 enum SplitReceiptState {
   cargado('CARGADO', 'Boleta cargada'),
   procesando('PROCESANDO', 'Procesando OCR'),
-  extraido('EXTRAIDO', 'Platos extraídos'),
+  extraido('EXTRAIDO', 'Ítems extraídos'),
   confirmado('CONFIRMADO', 'Cuenta confirmada'),
   fallido('FALLIDO', 'Extracción fallida');
 

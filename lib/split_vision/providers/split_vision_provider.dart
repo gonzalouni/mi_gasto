@@ -100,8 +100,8 @@ class SplitVisionProvider extends ChangeNotifier {
   Future<SplitSession> createSession({
     required String title,
     required String merchant,
-    required double tipPercent,
-    required List<String> friendNames,
+    double tipPercent = 0.0,
+    List<String> friendNames = const [],
     List<SplitItem>? initialItems,
     String? receiptPath,
   }) async {
@@ -259,6 +259,39 @@ class SplitVisionProvider extends ChangeNotifier {
 
     await saveSession(
       session.copyWith(items: [...session.items, newItem]),
+    );
+  }
+
+  Future<void> addItemsFromOcr({
+    required String sessionId,
+    required List<SplitItem> ocrItems,
+    String? receiptPath,
+    String? merchant,
+  }) async {
+    final session = byId(sessionId);
+    if (session == null || session.isConfirmed) return;
+
+    final allIds = session.participants.map((p) => p.id).toList();
+    final normalizedItems = ocrItems
+        .map(
+          (item) => item.assignedParticipantIds.isEmpty
+              ? item.copyWith(assignedParticipantIds: allIds)
+              : item,
+        )
+        .toList();
+
+    final nextMerchant = session.merchant.isEmpty &&
+            merchant != null &&
+            merchant.trim().isNotEmpty
+        ? merchant.trim()
+        : session.merchant;
+
+    await saveSession(
+      session.copyWith(
+        merchant: nextMerchant,
+        receiptPath: receiptPath ?? session.receiptPath,
+        items: [...session.items, ...normalizedItems],
+      ),
     );
   }
 

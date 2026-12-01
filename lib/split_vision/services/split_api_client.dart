@@ -37,9 +37,37 @@ class SplitApiClient {
         ? trimmed.substring(0, trimmed.length - 1)
         : trimmed;
     if (!clean.startsWith('http://') && !clean.startsWith('https://')) {
-      return 'https://$clean';
+      final isLocal = clean.startsWith('localhost') ||
+          clean.startsWith('127.') ||
+          clean.startsWith('10.') ||
+          clean.startsWith('192.168.') ||
+          clean.startsWith('172.');
+      return isLocal ? 'http://$clean' : 'https://$clean';
     }
     return clean;
+  }
+
+  String _mimeTypeFor(String filePath) {
+    final ext = p.extension(filePath).toLowerCase();
+    if (ext == '.png') return 'image/png';
+    if (ext == '.webp') return 'image/webp';
+    return 'image/jpeg';
+  }
+
+  String _extractErrorMessage(String body, int statusCode) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final err = decoded['error'];
+        if (err is Map<String, dynamic> && err['message'] is String) {
+          return err['message'] as String;
+        }
+        if (decoded['message'] is String) {
+          return decoded['message'] as String;
+        }
+      }
+    } catch (_) {}
+    return 'El servidor respondió con código $statusCode.';
   }
 
   /// Verifica si el servidor backend (Render, Railway, Ngrok) está respondiendo.
@@ -99,12 +127,13 @@ class SplitApiClient {
       );
 
       final filename = p.basename(filePath);
+      final mimeType = _mimeTypeFor(filePath);
       final bytes = await file.readAsBytes();
 
       final headerPart = utf8.encode(
         '--$boundary\r\n'
         'Content-Disposition: form-data; name="file"; filename="$filename"\r\n'
-        'Content-Type: image/jpeg\r\n\r\n',
+        'Content-Type: $mimeType\r\n\r\n',
       );
       final footerPart = utf8.encode('\r\n--$boundary--\r\n');
 
@@ -115,14 +144,14 @@ class SplitApiClient {
       request.add(footerPart);
 
       final response = await request.close().timeout(
-        const Duration(seconds: 25),
+        const Duration(seconds: 45),
       );
       final body = await response.transform(utf8.decoder).join();
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return OcrExtractionResult(
           items: const [],
-          error: 'El servidor respondió con código ${response.statusCode}.',
+          error: _extractErrorMessage(body, response.statusCode),
         );
       }
 

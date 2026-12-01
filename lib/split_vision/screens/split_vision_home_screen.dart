@@ -1,4 +1,3 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -113,7 +112,7 @@ class SplitVisionHomeScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Ingresa la URL pública de tu servidor SplitVision (Render, Railway o Ngrok) '
+                'Ingresa la URL de tu servidor SplitVision (local en PC o en la nube) '
                 'para activar el escaneo OCR de boletas y compartir cuentas entre amigos.',
               ),
               const SizedBox(height: 12),
@@ -122,9 +121,21 @@ class SplitVisionHomeScreen extends StatelessWidget {
                 keyboardType: TextInputType.url,
                 decoration: const InputDecoration(
                   labelText: 'URL del servidor',
-                  hintText: 'https://splitvision-api.onrender.com',
+                  hintText: 'http://10.0.2.2:3000',
                   border: OutlineInputBorder(),
                 ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  ActionChip(
+                    label: const Text('Emulador local (10.0.2.2:3000)'),
+                    onPressed: testing
+                        ? null
+                        : () => urlCtrl.text = 'http://10.0.2.2:3000',
+                  ),
+                ],
               ),
               if (testing) ...[
                 const SizedBox(height: 12),
@@ -232,183 +243,85 @@ class SplitVisionHomeScreen extends StatelessWidget {
     final splitProvider = context.read<SplitVisionProvider>();
     final titleCtrl = TextEditingController();
     final merchantCtrl = TextEditingController();
-    final friendsCtrl = TextEditingController();
-    String? pickedFilePath;
-    String? pickedFileName;
-    List<SplitItem> ocrItems = const [];
-    var scanning = false;
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (ctx, setSheetState) {
-          return Padding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              0,
-              16,
-              MediaQuery.of(ctx).viewInsets.bottom + 24,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Nueva cuenta compartida',
-                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Crea una salida con tus amigos y reparte cada consumo de forma justa.',
-                    style: Theme.of(ctx).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: titleCtrl,
-                    autofocus: true,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(
-                      labelText: 'Nombre de la salida',
-                      hintText: 'Ej. Almuerzo del viernes, Parrillada...',
-                      border: OutlineInputBorder(),
+      builder: (sheetCtx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          0,
+          16,
+          MediaQuery.of(sheetCtx).viewInsets.bottom + 24,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Nueva cuenta compartida',
+                style: Theme.of(sheetCtx).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: merchantCtrl,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(
-                      labelText: 'Lugar o restaurante (opcional)',
-                      hintText: 'Ej. La Trattoria',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: friendsCtrl,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(
-                      labelText: 'Amigos (separados por coma)',
-                      hintText: 'Ej. Carlos, Lucía, Mateo',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: scanning
-                          ? null
-                          : () async {
-                              final files = await FilePicker.pickFiles(
-                                type: FileType.image,
-                              );
-                              if (files.isEmpty) return;
-                              final file = files.first;
-                              setSheetState(() {
-                                pickedFileName = file.name;
-                                pickedFilePath = file.path;
-                              });
-
-                              if (file.path != null &&
-                                  splitProvider.hasServerConfigured) {
-                                setSheetState(() => scanning = true);
-                                final res = await splitProvider
-                                    .scanReceiptWithBackend(file.path!);
-                                if (!ctx.mounted) return;
-                                setSheetState(() {
-                                  scanning = false;
-                                  if (res.isSuccess && res.items.isNotEmpty) {
-                                    ocrItems = res.items;
-                                    if (merchantCtrl.text.isEmpty &&
-                                        res.merchant != null) {
-                                      merchantCtrl.text = res.merchant!;
-                                    }
-                                  }
-                                });
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        res.isSuccess
-                                            ? 'Boleta procesada: ${res.items.length} ítems detectados.'
-                                            : res.error ??
-                                                'Boleta adjuntada. Puedes ingresar los ítems manualmente.',
-                                      ),
-                                    ),
-                                  );
-                                }
-                              }
-                            },
-                      icon: const AppIcon('shoppingBag', size: 18),
-                      label: Text(
-                        scanning
-                            ? 'Leyendo boleta...'
-                            : pickedFileName != null
-                                ? 'Boleta: $pickedFileName'
-                                : 'Adjuntar foto de boleta (opcional)',
-                      ),
-                    ),
-                  ),
-                  if (ocrItems.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      '✓ ${ocrItems.length} platos detectados automáticamente',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.green.shade700,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: scanning
-                          ? null
-                          : () async {
-                              final rawFriends = friendsCtrl.text
-                                  .split(',')
-                                  .map((s) => s.trim())
-                                  .where((s) => s.isNotEmpty)
-                                  .toList();
-
-                              final created = await splitProvider.createSession(
-                                title: titleCtrl.text.trim().isNotEmpty
-                                    ? titleCtrl.text.trim()
-                                    : 'Cuenta compartida',
-                                merchant: merchantCtrl.text.trim(),
-                                tipPercent: 10.0,
-                                friendNames: rawFriends,
-                                initialItems: ocrItems,
-                                receiptPath: pickedFilePath,
-                              );
-
-                              if (!context.mounted) return;
-                              Navigator.of(sheetCtx).pop();
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => SplitSessionDetailScreen(
-                                    sessionId: created.id,
-                                  ),
-                                ),
-                              );
-                            },
-                      icon: const AppIcon('add'),
-                      label: const Text('Crear cuenta'),
-                    ),
-                  ),
-                ],
               ),
-            ),
-          );
-        },
+              const SizedBox(height: 4),
+              Text(
+                'Crea una salida o gasto grupal; luego podrás escanear boletas y agregar participantes.',
+                style: Theme.of(sheetCtx).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: titleCtrl,
+                autofocus: true,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Nombre de la salida',
+                  hintText: 'Ej. Viaje de fin de semana, Compras, Salida...',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: merchantCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Lugar (opcional)',
+                  hintText: 'Ej. Supermercado, Cine, Restaurante...',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () async {
+                    final created = await splitProvider.createSession(
+                      title: titleCtrl.text.trim().isNotEmpty
+                          ? titleCtrl.text.trim()
+                          : 'Cuenta compartida',
+                      merchant: merchantCtrl.text.trim(),
+                      tipPercent: 0.0,
+                    );
+
+                    if (!context.mounted) return;
+                    Navigator.of(sheetCtx).pop();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => SplitSessionDetailScreen(
+                          sessionId: created.id,
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const AppIcon('add'),
+                  label: const Text('Crear cuenta'),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

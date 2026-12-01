@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -14,6 +15,7 @@ import '../../widgets/app_icon.dart';
 import '../models/split_models.dart';
 import '../providers/split_vision_provider.dart';
 import '../utils/hamilton_splitter.dart';
+import 'ocr_review_screen.dart';
 
 class SplitSessionDetailScreen extends StatefulWidget {
   const SplitSessionDetailScreen({super.key, required this.sessionId});
@@ -27,6 +29,7 @@ class SplitSessionDetailScreen extends StatefulWidget {
 
 class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
   String _view = 'items'; // 'items' | 'shares'
+  bool _scanningReceipt = false;
 
   @override
   Widget build(BuildContext context) {
@@ -65,7 +68,7 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
               ),
               if (!session.isConfirmed)
                 IconButton(
-                  tooltip: 'Confirmar y cerrar mesa',
+                  tooltip: 'Confirmar y cerrar cuenta',
                   icon: const AppIcon('checklist'),
                   onPressed: () => _confirmCloseSession(context, session),
                 ),
@@ -90,8 +93,8 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                 segments: [
                   ButtonSegment(
                     value: 'items',
-                    label: Text('Platos (${session.items.length})'),
-                    icon: const AppIcon('foodTray'),
+                    label: Text('Ítems (${session.items.length})'),
+                    icon: const AppIcon('shoppingBag'),
                   ),
                   ButtonSegment(
                     value: 'shares',
@@ -112,6 +115,29 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                       ? null
                       : () => _showAddParticipantDialog(context, session.id),
                 ),
+                if (!session.isConfirmed) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _scanningReceipt
+                          ? null
+                          : () => _scanReceiptForSession(context, session),
+                      icon: _scanningReceipt
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const AppIcon('shoppingBag', size: 18),
+                      label: Text(
+                        _scanningReceipt
+                            ? 'Leyendo boleta...'
+                            : 'Escanear boleta (OCR)',
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 if (session.items.isEmpty)
                   Card(
@@ -119,15 +145,15 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                       padding: const EdgeInsets.all(24),
                       child: Column(
                         children: [
-                          AppIcon('foodTray', size: 40, color: scheme.primary),
+                          AppIcon('shoppingBag', size: 40, color: scheme.primary),
                           const SizedBox(height: 8),
                           const Text(
-                            'Aún no hay platos en esta boleta',
+                            'Aún no hay ítems en esta cuenta',
                             style: TextStyle(fontWeight: FontWeight.bold),
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'Agrega los platos consumidos y toca los nombres de quienes compartieron cada uno.',
+                            'Escanea una boleta o agrega ítems manualmente, y toca los nombres de quienes comparten cada gasto.',
                             textAlign: TextAlign.center,
                           ),
                         ],
@@ -195,11 +221,75 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
               ? FloatingActionButton.extended(
                   onPressed: () => _showAddItemDialog(context, session),
                   icon: const AppIcon('add'),
-                  label: const Text('Añadir plato'),
+                  label: const Text('Añadir ítem'),
                 )
               : null,
         );
       },
+    );
+  }
+
+  Future<void> _scanReceiptForSession(
+    BuildContext context,
+    SplitSession session,
+  ) async {
+    final splitProvider = context.read<SplitVisionProvider>();
+    if (!splitProvider.hasServerConfigured) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Configura primero la URL del servidor en SplitVision para usar el escáner OCR.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final files = await FilePicker.pickFiles(type: FileType.image);
+    if (files.isEmpty) return;
+    final filePath = files.first.path;
+    if (filePath == null || !context.mounted) return;
+
+    setState(() => _scanningReceipt = true);
+    final res = await splitProvider.scanReceiptWithBackend(filePath);
+    if (!mounted) return;
+    setState(() => _scanningReceipt = false);
+
+    if (!context.mounted) return;
+    final currency = context.read<SettingsProvider>().currency;
+    final String? warning = !res.isSuccess
+        ? (res.error ??
+            'No se pudo leer la boleta automáticamente. Puedes ingresar los ítems viendo la foto arriba.')
+        : res.items.isEmpty
+            ? 'El OCR no detectó ítems con precio. Puedes añadirlos manualmente viendo la foto arriba.'
+            : null;
+
+    final reviewed = await Navigator.of(context).push<OcrReviewResult>(
+      MaterialPageRoute(
+        builder: (_) => OcrReviewScreen(
+          receiptPath: filePath,
+          initialItems: res.items,
+          initialMerchant: res.merchant,
+          currency: currency,
+          ocrWarning: warning,
+        ),
+      ),
+    );
+
+    if (reviewed == null || reviewed.items.isEmpty || !context.mounted) return;
+    await splitProvider.addItemsFromOcr(
+      sessionId: session.id,
+      ocrItems: reviewed.items,
+      receiptPath: filePath,
+      merchant: reviewed.merchant,
+    );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '${reviewed.items.length} ${reviewed.items.length == 1 ? 'ítem confirmado y agregado' : 'ítems confirmados y agregados'}.',
+        ),
+      ),
     );
   }
 
@@ -230,7 +320,7 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
       ..writeln(
         'Propina (${session.tipPercent.toInt()}%): ${formatMoney(session.tipAmount, currency)}',
       )
-      ..writeln('*Total Mesa: ${formatMoney(session.total, currency)}*');
+      ..writeln('*Total: ${formatMoney(session.total, currency)}*');
 
     SharePlus.instance.share(
       ShareParams(
@@ -249,7 +339,7 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
       builder: (_) => AlertDialog(
         title: const Text('Cerrar cuenta'),
         content: const Text(
-          'Al cerrar la cuenta los platos y montos quedarán bloqueados para evitar cambios accidentales.\n\n'
+          'Al cerrar la cuenta los ítems y montos quedarán bloqueados para evitar cambios accidentales.\n\n'
           '¿Deseas continuar?',
         ),
         actions: [
@@ -291,13 +381,13 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
     final added = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Añadir integrante a la mesa'),
+        title: const Text('Añadir participante'),
         content: TextField(
           controller: controller,
           autofocus: true,
           textCapitalization: TextCapitalization.words,
           decoration: const InputDecoration(
-            labelText: 'Nombre del amigo',
+            labelText: 'Nombre del participante',
             hintText: 'Ej. Camila, Diego...',
             border: OutlineInputBorder(),
           ),
@@ -334,7 +424,7 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Añadir plato o bebida'),
+        title: const Text('Añadir ítem o gasto'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -343,8 +433,8 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
               autofocus: true,
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(
-                labelText: 'Descripción del plato',
-                hintText: 'Ej. Ceviche Mixto',
+                labelText: 'Descripción',
+                hintText: 'Ej. Entradas, Compras, Transporte...',
                 border: OutlineInputBorder(),
               ),
             ),
@@ -480,7 +570,7 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                           : 'Nota opcional',
                       hintText: rule.requiresEvidence
                           ? 'Ej. OP-938102'
-                          : 'Pagado en mesa',
+                          : 'Pagado en el momento',
                       border: const OutlineInputBorder(),
                     ),
                   ),
@@ -982,29 +1072,35 @@ class _ParticipantShareCard extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                if (participant.isHost)
-                  TextButton.icon(
-                    onPressed:
-                        participant.recordedInMiGasto ? null : onRecordInMiGasto,
-                    icon: const AppIcon('wallet', size: 18),
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  if (participant.isHost)
+                    TextButton.icon(
+                      onPressed: participant.recordedInMiGasto
+                          ? null
+                          : onRecordInMiGasto,
+                      icon: const AppIcon('wallet', size: 18),
+                      label: Text(
+                        participant.recordedInMiGasto
+                            ? 'Guardado en MiGasto'
+                            : 'Guardar en MiGasto',
+                      ),
+                    ),
+                  FilledButton.tonalIcon(
+                    onPressed: onRegisterPayment,
+                    icon: AppIcon(rule.icon, size: 18),
                     label: Text(
-                      participant.recordedInMiGasto
-                          ? 'Guardado en MiGasto'
-                          : 'Guardar en MiGasto',
+                      participant.isPaid ? 'Editar pago' : 'Registrar pago',
                     ),
                   ),
-                const SizedBox(width: 8),
-                FilledButton.tonalIcon(
-                  onPressed: onRegisterPayment,
-                  icon: AppIcon(rule.icon, size: 18),
-                  label: Text(
-                    participant.isPaid ? 'Editar pago' : 'Registrar pago',
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
