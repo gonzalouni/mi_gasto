@@ -6,6 +6,8 @@ import '../../utils/formatters.dart';
 import '../../widgets/app_icon.dart';
 import '../models/split_models.dart';
 import '../providers/split_vision_provider.dart';
+import '../services/split_api_client.dart';
+import 'split_auth_screen.dart';
 import 'split_session_detail_screen.dart';
 
 class SplitVisionHomeScreen extends StatelessWidget {
@@ -13,87 +15,146 @@ class SplitVisionHomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const AppIcon('arrowLeft'),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: const Text('SplitVision'),
-        actions: [
-          IconButton(
-            tooltip: 'Unirme con código',
-            icon: const AppIcon('search'),
-            onPressed: () => _showJoinByCodeDialog(context),
-          ),
-          IconButton(
-            tooltip: 'Conexión al servidor',
-            icon: const AppIcon('settings'),
-            onPressed: () => _showServerConfigDialog(context),
-          ),
-        ],
-      ),
-      body: Consumer2<SplitVisionProvider, SettingsProvider>(
-        builder: (context, splitProvider, settings, _) {
-          final sessions = splitProvider.sessions;
-          final currency = settings.currency;
+    return Consumer2<SplitVisionProvider, SettingsProvider>(
+      builder: (context, splitProvider, settings, _) {
+        if (!splitProvider.isAuthenticated) {
+          return SplitAuthScreen(
+            onConfigureServer: () => _showServerConfigDialog(context),
+          );
+        }
 
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-            children: [
-              _SplitOverviewCard(
-                activeCount: splitProvider.activeSessionsCount,
-                pendingAmount: splitProvider.totalPendingToCollect,
-                currency: currency,
-                hasServer: splitProvider.hasServerConfigured,
-                isConnected: splitProvider.serverConnected,
-                onTapServer: () => _showServerConfigDialog(context),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
+        final sessions = splitProvider.sessions;
+        final currency = settings.currency;
+        final invitations = splitProvider.invitations;
+
+        return Scaffold(
+          appBar: AppBar(
+            leading: IconButton(
+              icon: const AppIcon('arrowLeft'),
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('SplitVision'),
+                if (splitProvider.currentUsername != null)
                   Text(
-                    'Cuentas compartidas',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
+                    '@${splitProvider.currentUsername}',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                   ),
-                  Text(
-                    sessions.isEmpty
-                        ? 'Ninguna aún'
-                        : '${sessions.length} ${sessions.length == 1 ? 'cuenta' : 'cuentas'}',
-                    style: Theme.of(context).textTheme.bodySmall,
+              ],
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Actualizar grupos',
+                icon: splitProvider.loadingCloud
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh_rounded),
+                onPressed: splitProvider.loadingCloud
+                    ? null
+                    : () => splitProvider.refreshCloudGroups(),
+              ),
+              IconButton(
+                tooltip: 'Conexión al servidor',
+                icon: const AppIcon('settings'),
+                onPressed: () => _showServerConfigDialog(context),
+              ),
+              IconButton(
+                tooltip: 'Cerrar sesión',
+                icon: const Icon(Icons.logout_rounded),
+                onPressed: () => splitProvider.logout(),
+              ),
+            ],
+          ),
+          body: RefreshIndicator(
+            onRefresh: () => splitProvider.refreshCloudGroups(),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+              children: [
+                _SplitOverviewCard(
+                  activeCount: splitProvider.activeSessionsCount,
+                  pendingAmount: splitProvider.totalPendingToCollect,
+                  currency: currency,
+                  hasServer: splitProvider.hasServerConfigured,
+                  isConnected: splitProvider.serverConnected,
+                  onTapServer: () => _showServerConfigDialog(context),
+                ),
+                if (invitations.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  _PendingInvitationsSection(
+                    invitations: invitations,
+                    onRespond: (inv, accept) async {
+                      final ok = await splitProvider.respondInvitation(
+                        invitationId: inv.invitationId,
+                        accept: accept,
+                      );
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            ok
+                                ? (accept
+                                    ? 'Te uniste al grupo "${inv.eventName}".'
+                                    : 'Invitación rechazada.')
+                                : 'No se pudo procesar la invitación.',
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ],
-              ),
-              const SizedBox(height: 8),
-              if (sessions.isEmpty)
-                _EmptySplitState(
-                  onCreate: () => _showCreateSessionSheet(context),
-                )
-              else
-                for (final session in sessions)
-                  _SessionTile(
-                    session: session,
-                    currency: currency,
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) =>
-                            SplitSessionDetailScreen(sessionId: session.id),
-                      ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Grupos y cuentas',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
                     ),
-                    onDelete: () => splitProvider.deleteSession(session.id),
-                  ),
-            ],
-          );
-        },
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showCreateSessionSheet(context),
-        icon: const AppIcon('add'),
-        label: const Text('Nueva cuenta'),
-      ),
+                    Text(
+                      sessions.isEmpty
+                          ? 'Ninguno aún'
+                          : '${sessions.length} ${sessions.length == 1 ? 'grupo' : 'grupos'}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (sessions.isEmpty)
+                  _EmptySplitState(
+                    onCreate: () => _showCreateSessionSheet(context),
+                  )
+                else
+                  for (final session in sessions)
+                    _SessionTile(
+                      session: session,
+                      currency: currency,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              SplitSessionDetailScreen(sessionId: session.id),
+                        ),
+                      ),
+                      onDelete: () => splitProvider.deleteSession(session.id),
+                    ),
+              ],
+            ),
+          ),
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: () => _showCreateSessionSheet(context),
+            icon: const AppIcon('add'),
+            label: const Text('Nuevo grupo'),
+          ),
+        );
+      },
     );
   }
 
@@ -185,68 +246,6 @@ class SplitVisionHomeScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _showJoinByCodeDialog(BuildContext context) async {
-    final provider = context.read<SplitVisionProvider>();
-    if (!provider.hasServerConfigured) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Configura primero la URL del servidor en el ícono de ajustes para unirte a una cuenta.',
-          ),
-        ),
-      );
-      return;
-    }
-
-    final codeCtrl = TextEditingController();
-    final joined = await showDialog<bool>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('Unirme a una cuenta'),
-        content: TextField(
-          controller: codeCtrl,
-          autofocus: true,
-          textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(
-            labelText: 'Código compartido',
-            hintText: 'Ej. SV-8492',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(true),
-            child: const Text('Buscar'),
-          ),
-        ],
-      ),
-    );
-
-    if (joined != true || codeCtrl.text.trim().isEmpty || !context.mounted) {
-      return;
-    }
-
-    final session = await provider.joinSessionByCode(codeCtrl.text.trim());
-    if (!context.mounted) return;
-    if (session == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No se encontró ninguna cuenta con ese código.'),
-        ),
-      );
-      return;
-    }
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => SplitSessionDetailScreen(sessionId: session.id),
-      ),
-    );
-  }
-
   Future<void> _showCreateSessionSheet(BuildContext context) async {
     final splitProvider = context.read<SplitVisionProvider>();
     final titleCtrl = TextEditingController();
@@ -330,6 +329,99 @@ class SplitVisionHomeScreen extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _PendingInvitationsSection extends StatelessWidget {
+  const _PendingInvitationsSection({
+    required this.invitations,
+    required this.onRespond,
+  });
+
+  final List<CloudInvitation> invitations;
+  final Future<void> Function(CloudInvitation inv, bool accept) onRespond;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: scheme.secondaryContainer.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: scheme.secondary.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.mail_outline_rounded,
+                size: 18,
+                color: scheme.secondary,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Invitaciones pendientes (${invitations.length})',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (final inv in invitations)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme.surface,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            inv.eventName,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            'Invitado por @${inv.inviter}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => onRespond(inv, false),
+                      child: const Text('Ignorar'),
+                    ),
+                    const SizedBox(width: 4),
+                    FilledButton(
+                      onPressed: () => onRespond(inv, true),
+                      child: const Text('Unirme'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

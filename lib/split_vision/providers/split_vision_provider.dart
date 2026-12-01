@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
@@ -18,18 +20,29 @@ class SplitVisionProvider extends ChangeNotifier {
   ];
 
   static const _serverUrlKey = 'server_base_url';
+  static const _authSessionKey = 'auth_session_json';
   static const defaultCloudUrl =
       'https://app-production-2c8396a1.up.railway.app';
 
   List<SplitSession> _sessions = [];
   String _serverUrl = '';
   bool _serverConnected = false;
+  SplitAuthSession? _authSession;
+  List<CloudEventSummary> _cloudEvents = [];
+  List<CloudInvitation> _invitations = [];
+  bool _loadingCloud = false;
   Future<void> _writeQueue = Future.value();
 
   List<SplitSession> get sessions => _sessions;
   String get serverUrl => _serverUrl;
   bool get serverConnected => _serverConnected;
   bool get hasServerConfigured => _serverUrl.trim().isNotEmpty;
+  SplitAuthSession? get authSession => _authSession;
+  bool get isAuthenticated => _authSession != null;
+  String? get currentUsername => _authSession?.username;
+  List<CloudEventSummary> get cloudEvents => _cloudEvents;
+  List<CloudInvitation> get invitations => _invitations;
+  bool get loadingCloud => _loadingCloud;
 
   int get activeSessionsCount =>
       _sessions.where((s) => !s.isConfirmed).length;
@@ -53,12 +66,201 @@ class SplitVisionProvider extends ChangeNotifier {
     _serverUrl = (savedUrl == null || savedUrl.trim().isEmpty)
         ? defaultCloudUrl
         : savedUrl;
+    final savedAuth = await SplitVisionDb.instance.getConfig(_authSessionKey);
+    _authSession = SplitAuthSession.fromJsonString(savedAuth);
     notifyListeners();
 
     if (_serverUrl.isNotEmpty) {
       _serverConnected = await SplitApiClient.instance.checkHealth(_serverUrl);
       notifyListeners();
+      if (_serverConnected && _authSession != null) {
+        await refreshCloudGroups();
+      }
     }
+  }
+
+  Future<String?> loginWithDni({
+    required String dni,
+    required String password,
+  }) async {
+    final res = await SplitApiClient.instance.login(
+      rawBaseUrl: _serverUrl,
+      identifier: dni,
+      password: password,
+    );
+    if (!res.isSuccess || res.session == null) {
+      return res.error ?? 'No se pudo iniciar sesión.';
+    }
+    _authSession = res.session;
+    _serverConnected = true;
+    await SplitVisionDb.instance.setConfig(
+      _authSessionKey,
+      jsonEncode(res.session!.toJson()),
+    );
+    notifyListeners();
+    await refreshCloudGroups();
+    return null;
+  }
+
+  Future<String?> registerAccount({
+    required String dni,
+    required String phone,
+    required String username,
+    required String password,
+  }) async {
+    final res = await SplitApiClient.instance.register(
+      rawBaseUrl: _serverUrl,
+      dni: dni,
+      phone: phone,
+      username: username,
+      password: password,
+    );
+    if (!res.isSuccess || res.session == null) {
+      return res.error ?? 'No se pudo crear la cuenta.';
+    }
+    _authSession = res.session;
+    _serverConnected = true;
+    await SplitVisionDb.instance.setConfig(
+      _authSessionKey,
+      jsonEncode(res.session!.toJson()),
+    );
+    notifyListeners();
+    await refreshCloudGroups();
+    return null;
+  }
+
+  Future<void> logout() async {
+    final current = _authSession;
+    _authSession = null;
+    _cloudEvents = [];
+    _invitations = [];
+    await SplitVisionDb.instance.setConfig(_authSessionKey, '');
+    notifyListeners();
+    if (current != null && _serverUrl.isNotEmpty) {
+      await SplitApiClient.instance.logout(
+        rawBaseUrl: _serverUrl,
+        auth: current,
+      );
+    }
+  }
+
+  Future<void> refreshCloudGroups() async {
+    final auth = _authSession;
+    if (auth == null || _serverUrl.trim().isEmpty) return;
+    _loadingCloud = true;
+    notifyListeners();
+
+    try {
+      final results = await Future.wait([
+        SplitApiClient.instance.listEvents(rawBaseUrl: _serverUrl, auth: auth),
+        SplitApiClient.instance
+            .listInvitations(rawBaseUrl: _serverUrl, auth: auth),
+      ]);
+      _cloudEvents = results[0] as List<CloudEventSummary>;
+      _invitations = results[1] as List<CloudInvitation>;
+
+      // Sincronizar grupos de Postgres con las sesiones locales
+      var changed = false;
+      final updatedList = List<SplitSession>.from(_sessions);
+
+      for (final ev in _cloudEvents) {
+        final idx = updatedList.indexWhere((s) => s.id == ev.id);
+        if (idx < 0) {
+          final participants = <SplitParticipant>[];
+          final names = ev.participants.isEmpty
+              ? [auth.username]
+              : ev.participants;
+          for (var i = 0; i < names.length; i++) {
+            final name = names[i];
+            final isMe = name.toLowerCase() == auth.username.toLowerCase();
+            participants.add(
+              SplitParticipant(
+                id: isMe ? 'p_host' : 'p_${ev.id}_$i',
+                name: isMe ? '${auth.username} (Yo)' : name,
+                colorValue: participantPalette[i % participantPalette.length],
+                isHost: isMe,
+              ),
+            );
+          }
+          final session = SplitSession(
+            id: ev.id,
+            title: ev.name,
+            merchant: '',
+            createdAt: ev.createdAt,
+            state: SplitReceiptState.extraido,
+            tipPercent: 0.0,
+            participants: participants,
+            items: const [],
+          );
+          updatedList.insert(0, session);
+          await SplitVisionDb.instance.upsertSession(session);
+          changed = true;
+        } else if (ev.participants.isNotEmpty) {
+          final existing = updatedList[idx];
+          final existingNames = existing.participants
+              .map((p) => p.name.replaceAll(' (Yo)', '').toLowerCase())
+              .toSet();
+          final merged = List<SplitParticipant>.from(existing.participants);
+          for (final name in ev.participants) {
+            if (!existingNames.contains(name.toLowerCase())) {
+              merged.add(
+                SplitParticipant(
+                  id: const Uuid().v4(),
+                  name: name,
+                  colorValue: participantPalette[
+                      merged.length % participantPalette.length],
+                ),
+              );
+            }
+          }
+          if (merged.length != existing.participants.length) {
+            final next = existing.copyWith(participants: merged);
+            updatedList[idx] = next;
+            await SplitVisionDb.instance.upsertSession(next);
+            changed = true;
+          }
+        }
+      }
+
+      if (changed) {
+        _sessions = updatedList;
+      }
+    } finally {
+      _loadingCloud = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> inviteFriendToGroup({
+    required String eventId,
+    required String query,
+  }) async {
+    final auth = _authSession;
+    if (auth == null) return 'Inicia sesión para invitar amigos.';
+    return SplitApiClient.instance.inviteToEvent(
+      rawBaseUrl: _serverUrl,
+      auth: auth,
+      eventId: eventId,
+      query: query,
+    );
+  }
+
+  Future<bool> respondInvitation({
+    required String invitationId,
+    required bool accept,
+  }) async {
+    final auth = _authSession;
+    if (auth == null) return false;
+    final ok = await SplitApiClient.instance.respondInvitation(
+      rawBaseUrl: _serverUrl,
+      auth: auth,
+      invitationId: invitationId,
+      accept: accept,
+    );
+    if (ok) {
+      await refreshCloudGroups();
+    }
+    return ok;
   }
 
   Future<bool> configureServerUrl(String url) async {
@@ -111,10 +313,28 @@ class SplitVisionProvider extends ChangeNotifier {
     String? receiptPath,
   }) async {
     const uuid = Uuid();
+    final cleanTitle =
+        title.trim().isEmpty ? 'Cuenta compartida' : title.trim();
+
+    String sessionId = uuid.v4();
+    if (_authSession != null && hasServerConfigured) {
+      final createdCloud = await SplitApiClient.instance.createEvent(
+        rawBaseUrl: _serverUrl,
+        auth: _authSession!,
+        name: cleanTitle,
+      );
+      if (createdCloud.eventId != null && createdCloud.eventId!.isNotEmpty) {
+        sessionId = createdCloud.eventId!;
+      }
+    }
+
+    final hostName = _authSession != null
+        ? '${_authSession!.username} (Yo)'
+        : 'Yo';
     final participants = <SplitParticipant>[
-      const SplitParticipant(
+      SplitParticipant(
         id: 'p_host',
-        name: 'Yo',
+        name: hostName,
         colorValue: 0xFF2E7D32,
         isHost: true,
         isPaid: false,
@@ -144,8 +364,8 @@ class SplitVisionProvider extends ChangeNotifier {
         .toList();
 
     final session = SplitSession(
-      id: uuid.v4(),
-      title: title.trim().isEmpty ? 'Cuenta compartida' : title.trim(),
+      id: sessionId,
+      title: cleanTitle,
       merchant: merchant.trim(),
       createdAt: DateTime.now(),
       state: SplitReceiptState.extraido,

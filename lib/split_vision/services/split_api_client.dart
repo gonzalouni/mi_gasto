@@ -21,6 +21,117 @@ class OcrExtractionResult {
   bool get isSuccess => error == null;
 }
 
+class SplitAuthSession {
+  const SplitAuthSession({
+    required this.username,
+    required this.sid,
+    required this.csrf,
+    this.dni,
+  });
+
+  final String username;
+  final String sid;
+  final String csrf;
+  final String? dni;
+
+  Map<String, dynamic> toJson() => {
+        'username': username,
+        'sid': sid,
+        'csrf': csrf,
+        'dni': dni,
+      };
+
+  static SplitAuthSession? fromJsonString(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      final map = jsonDecode(raw);
+      if (map is! Map<String, dynamic>) return null;
+      final username = (map['username'] as String? ?? '').trim();
+      final sid = (map['sid'] as String? ?? '').trim();
+      final csrf = (map['csrf'] as String? ?? '').trim();
+      if (username.isEmpty || sid.isEmpty || csrf.isEmpty) return null;
+      return SplitAuthSession(
+        username: username,
+        sid: sid,
+        csrf: csrf,
+        dni: map['dni'] as String?,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+class SplitAuthResult {
+  const SplitAuthResult({this.session, this.error});
+
+  final SplitAuthSession? session;
+  final String? error;
+
+  bool get isSuccess => session != null && error == null;
+}
+
+class CloudEventSummary {
+  const CloudEventSummary({
+    required this.id,
+    required this.name,
+    required this.createdAt,
+    required this.participants,
+    required this.netCents,
+  });
+
+  final String id;
+  final String name;
+  final DateTime createdAt;
+  final List<String> participants;
+  final int netCents;
+
+  factory CloudEventSummary.fromJson(Map<String, dynamic> json) {
+    final rawParticipants = json['participants'];
+    final list = <String>[];
+    if (rawParticipants is List) {
+      for (final p in rawParticipants) {
+        if (p is String && p.trim().isNotEmpty) {
+          list.add(p.trim());
+        } else if (p is Map && p['username'] is String) {
+          list.add((p['username'] as String).trim());
+        }
+      }
+    }
+    return CloudEventSummary(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? 'Grupo').toString(),
+      createdAt: DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
+          DateTime.now(),
+      participants: list,
+      netCents: (json['netCents'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class CloudInvitation {
+  const CloudInvitation({
+    required this.invitationId,
+    required this.eventId,
+    required this.eventName,
+    required this.inviter,
+  });
+
+  final String invitationId;
+  final String eventId;
+  final String eventName;
+  final String inviter;
+
+  factory CloudInvitation.fromJson(Map<String, dynamic> json) {
+    return CloudInvitation(
+      invitationId: (json['invitationId'] ?? json['id'] ?? '').toString(),
+      eventId: (json['eventId'] ?? '').toString(),
+      eventName: (json['eventName'] ?? 'Grupo').toString(),
+      inviter: (json['inviter'] ?? 'Usuario').toString(),
+    );
+  }
+}
+
 /// Cliente HTTP liviano (basado en `dart:io` nativo, sin dependencias extra)
 /// para conectar la app Android con el backend NestJS de SplitVision.
 class SplitApiClient {
@@ -243,6 +354,301 @@ class SplitApiClient {
       return null;
     } catch (_) {
       return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  String _extractSidCookie(HttpClientResponse response) {
+    for (final c in response.cookies) {
+      if (c.name == 'sid' && c.value.isNotEmpty) return c.value;
+    }
+    final setCookies = response.headers[HttpHeaders.setCookieHeader];
+    if (setCookies != null) {
+      for (final raw in setCookies) {
+        final match = RegExp(r'(?:^|;\s*)sid=([^;]+)').firstMatch(raw);
+        if (match != null && match.group(1) != null) {
+          return match.group(1)!;
+        }
+      }
+    }
+    return '';
+  }
+
+  void _attachAuthHeaders(HttpClientRequest req, SplitAuthSession auth) {
+    req.headers.set(HttpHeaders.cookieHeader, 'sid=${auth.sid}; csrf=${auth.csrf}');
+    req.headers.set('x-csrf-token', auth.csrf);
+  }
+
+  Future<SplitAuthResult> login({
+    required String rawBaseUrl,
+    required String identifier,
+    required String password,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty) {
+      return const SplitAuthResult(error: 'Configura la URL del servidor.');
+    }
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/login');
+      final req = await client.postUrl(uri).timeout(_timeout);
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({
+        'identifier': identifier.trim(),
+        'password': password,
+      }));
+      final res = await req.close().timeout(_timeout);
+      final body = await res.transform(utf8.decoder).join();
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return SplitAuthResult(error: _extractErrorMessage(body, res.statusCode));
+      }
+      final decoded = jsonDecode(body);
+      final sid = _extractSidCookie(res);
+      if (decoded is Map<String, dynamic> && sid.isNotEmpty) {
+        return SplitAuthResult(
+          session: SplitAuthSession(
+            username: (decoded['username'] ?? identifier).toString(),
+            sid: sid,
+            csrf: (decoded['csrf'] ?? '').toString(),
+            dni: RegExp(r'^\d{8}$').hasMatch(identifier.trim())
+                ? identifier.trim()
+                : null,
+          ),
+        );
+      }
+      return const SplitAuthResult(
+        error: 'No se pudo obtener la sesión del servidor.',
+      );
+    } on SocketException {
+      return const SplitAuthResult(
+        error: 'No se pudo conectar con el servidor. Verifica tu conexión.',
+      );
+    } catch (_) {
+      return const SplitAuthResult(
+        error: 'Error inesperado al iniciar sesión.',
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<SplitAuthResult> register({
+    required String rawBaseUrl,
+    required String dni,
+    required String phone,
+    required String username,
+    required String password,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty) {
+      return const SplitAuthResult(error: 'Configura la URL del servidor.');
+    }
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/register');
+      final req = await client.postUrl(uri).timeout(_timeout);
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({
+        'dni': dni.trim(),
+        'phone': phone.trim(),
+        'username': username.trim(),
+        'password': password,
+      }));
+      final res = await req.close().timeout(_timeout);
+      final body = await res.transform(utf8.decoder).join();
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return SplitAuthResult(error: _extractErrorMessage(body, res.statusCode));
+      }
+      final decoded = jsonDecode(body);
+      final sid = _extractSidCookie(res);
+      if (decoded is Map<String, dynamic> && sid.isNotEmpty) {
+        return SplitAuthResult(
+          session: SplitAuthSession(
+            username: (decoded['username'] ?? username).toString(),
+            sid: sid,
+            csrf: (decoded['csrf'] ?? '').toString(),
+            dni: dni.trim(),
+          ),
+        );
+      }
+      return const SplitAuthResult(
+        error: 'No se pudo iniciar sesión tras el registro.',
+      );
+    } on SocketException {
+      return const SplitAuthResult(
+        error: 'No se pudo conectar con el servidor. Verifica tu conexión.',
+      );
+    } catch (_) {
+      return const SplitAuthResult(
+        error: 'Error inesperado al crear la cuenta.',
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<void> logout({
+    required String rawBaseUrl,
+    required SplitAuthSession auth,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty) return;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final req = await client
+          .postUrl(Uri.parse('$baseUrl/api/auth/logout'))
+          .timeout(_timeout);
+      _attachAuthHeaders(req, auth);
+      await req.close().timeout(_timeout);
+    } catch (_) {
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<List<CloudEventSummary>> listEvents({
+    required String rawBaseUrl,
+    required SplitAuthSession auth,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty) return const [];
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final req = await client
+          .getUrl(Uri.parse('$baseUrl/api/events'))
+          .timeout(_timeout);
+      _attachAuthHeaders(req, auth);
+      final res = await req.close().timeout(_timeout);
+      if (res.statusCode < 200 || res.statusCode >= 300) return const [];
+      final body = await res.transform(utf8.decoder).join();
+      final decoded = jsonDecode(body);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map<String, dynamic>>()
+            .map(CloudEventSummary.fromJson)
+            .toList();
+      }
+      return const [];
+    } catch (_) {
+      return const [];
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<({String? eventId, String? error})> createEvent({
+    required String rawBaseUrl,
+    required SplitAuthSession auth,
+    required String name,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty) {
+      return (eventId: null, error: 'Servidor no configurado.');
+    }
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final req = await client
+          .postUrl(Uri.parse('$baseUrl/api/events'))
+          .timeout(_timeout);
+      req.headers.contentType = ContentType.json;
+      _attachAuthHeaders(req, auth);
+      req.write(jsonEncode({'name': name.trim()}));
+      final res = await req.close().timeout(_timeout);
+      final body = await res.transform(utf8.decoder).join();
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return (eventId: null, error: _extractErrorMessage(body, res.statusCode));
+      }
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic> && decoded['id'] != null) {
+        return (eventId: decoded['id'].toString(), error: null);
+      }
+      return (eventId: null, error: 'Respuesta inesperada al crear grupo.');
+    } catch (_) {
+      return (eventId: null, error: 'Error de conexión al crear el grupo.');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<String?> inviteToEvent({
+    required String rawBaseUrl,
+    required SplitAuthSession auth,
+    required String eventId,
+    required String query,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty) return 'Servidor no configurado.';
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final req = await client
+          .postUrl(Uri.parse('$baseUrl/api/events/$eventId/invitations'))
+          .timeout(_timeout);
+      req.headers.contentType = ContentType.json;
+      _attachAuthHeaders(req, auth);
+      req.write(jsonEncode({'query': query.trim()}));
+      final res = await req.close().timeout(_timeout);
+      final body = await res.transform(utf8.decoder).join();
+      if (res.statusCode >= 200 && res.statusCode < 300) return null;
+      return _extractErrorMessage(body, res.statusCode);
+    } catch (_) {
+      return 'No se pudo enviar la invitación.';
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<List<CloudInvitation>> listInvitations({
+    required String rawBaseUrl,
+    required SplitAuthSession auth,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty) return const [];
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final req = await client
+          .getUrl(Uri.parse('$baseUrl/api/invitations'))
+          .timeout(_timeout);
+      _attachAuthHeaders(req, auth);
+      final res = await req.close().timeout(_timeout);
+      if (res.statusCode < 200 || res.statusCode >= 300) return const [];
+      final body = await res.transform(utf8.decoder).join();
+      final decoded = jsonDecode(body);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map<String, dynamic>>()
+            .map(CloudInvitation.fromJson)
+            .toList();
+      }
+      return const [];
+    } catch (_) {
+      return const [];
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<bool> respondInvitation({
+    required String rawBaseUrl,
+    required SplitAuthSession auth,
+    required String invitationId,
+    required bool accept,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty) return false;
+    final action = accept ? 'accept' : 'reject';
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final req = await client
+          .postUrl(Uri.parse('$baseUrl/api/invitations/$invitationId/$action'))
+          .timeout(_timeout);
+      _attachAuthHeaders(req, auth);
+      final res = await req.close().timeout(_timeout);
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {
+      return false;
     } finally {
       client.close(force: true);
     }

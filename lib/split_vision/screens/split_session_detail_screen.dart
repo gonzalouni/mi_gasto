@@ -377,40 +377,110 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
     BuildContext context,
     String sessionId,
   ) async {
+    final provider = context.read<SplitVisionProvider>();
     final controller = TextEditingController();
-    final added = await showDialog<bool>(
+    var inviteOnline = provider.isAuthenticated && provider.hasServerConfigured;
+    var sending = false;
+
+    await showDialog<void>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Añadir participante'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(
-            labelText: 'Nombre del participante',
-            hintText: 'Ej. Camila, Diego...',
-            border: OutlineInputBorder(),
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Añadir participante'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (provider.isAuthenticated && provider.hasServerConfigured) ...[
+                SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: true,
+                      label: Text('Invitar'),
+                      icon: Icon(Icons.person_add_alt_1_rounded, size: 16),
+                    ),
+                    ButtonSegment(
+                      value: false,
+                      label: Text('Solo local'),
+                      icon: Icon(Icons.person_outline_rounded, size: 16),
+                    ),
+                  ],
+                  selected: {inviteOnline},
+                  onSelectionChanged: sending
+                      ? null
+                      : (s) => setDialogState(() => inviteOnline = s.first),
+                ),
+                const SizedBox(height: 12),
+              ],
+              TextField(
+                controller: controller,
+                autofocus: true,
+                enabled: !sending,
+                textCapitalization: inviteOnline
+                    ? TextCapitalization.none
+                    : TextCapitalization.words,
+                decoration: InputDecoration(
+                  labelText: inviteOnline
+                      ? 'DNI, teléfono o usuario'
+                      : 'Nombre del participante',
+                  hintText: inviteOnline
+                      ? 'Ej. 71234567, 987654321 o camila'
+                      : 'Ej. Camila, Diego...',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              if (sending) ...[
+                const SizedBox(height: 12),
+                const LinearProgressIndicator(),
+              ],
+            ],
           ),
+          actions: [
+            TextButton(
+              onPressed: sending ? null : () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: sending
+                  ? null
+                  : () async {
+                      final value = controller.text.trim();
+                      if (value.isEmpty) return;
+
+                      if (inviteOnline) {
+                        setDialogState(() => sending = true);
+                        final err = await provider.inviteFriendToGroup(
+                          eventId: sessionId,
+                          query: value,
+                        );
+                        if (!ctx.mounted) return;
+                        setDialogState(() => sending = false);
+                        Navigator.of(dialogCtx).pop();
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              err ??
+                                  'Invitación enviada a "$value". Aparecerá cuando acepte.',
+                            ),
+                          ),
+                        );
+                      } else {
+                        await provider.addParticipant(
+                          sessionId: sessionId,
+                          name: value,
+                        );
+                        if (!dialogCtx.mounted) return;
+                        Navigator.of(dialogCtx).pop();
+                      }
+                    },
+              child: Text(inviteOnline ? 'Enviar invitación' : 'Añadir'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Añadir'),
-          ),
-        ],
       ),
     );
-
-    if (added == true && controller.text.trim().isNotEmpty && context.mounted) {
-      await context.read<SplitVisionProvider>().addParticipant(
-            sessionId: sessionId,
-            name: controller.text.trim(),
-          );
-    }
   }
 
   Future<void> _showAddItemDialog(
