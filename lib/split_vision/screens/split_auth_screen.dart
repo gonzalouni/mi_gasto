@@ -223,33 +223,26 @@ class _SplitAuthScreenState extends State<SplitAuthScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Cabecera visual moderna
+                  // Cabecera visual moderna con logo oficial
                   Center(
                     child: Container(
-                      width: 68,
-                      height: 68,
+                      width: 84,
+                      height: 84,
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            scheme.primary,
-                            scheme.tertiary,
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(22),
+                        borderRadius: BorderRadius.circular(24),
                         boxShadow: [
                           BoxShadow(
-                            color: scheme.primary.withValues(alpha: 0.28),
+                            color: const Color(0xFF628F7B)
+                                .withValues(alpha: 0.30),
                             blurRadius: 18,
                             offset: const Offset(0, 8),
                           ),
                         ],
                       ),
-                      child: const Icon(
-                        Icons.account_balance_wallet_rounded,
-                        color: Colors.white,
-                        size: 34,
+                      clipBehavior: Clip.antiAlias,
+                      child: Image.asset(
+                        'assets/icon/logo.png',
+                        fit: BoxFit.cover,
                       ),
                     ),
                   ),
