@@ -128,7 +128,15 @@ class SplitVisionHomeScreen extends StatelessWidget {
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
+                runSpacing: 6,
                 children: [
+                  ActionChip(
+                    label: const Text('Nube (Railway)'),
+                    onPressed: testing
+                        ? null
+                        : () => urlCtrl.text =
+                            'https://app-production-2c8396a1.up.railway.app',
+                  ),
                   ActionChip(
                     label: const Text('Emulador local (10.0.2.2:3000)'),
                     onPressed: testing

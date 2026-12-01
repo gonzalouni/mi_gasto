@@ -18,6 +18,8 @@ class SplitVisionProvider extends ChangeNotifier {
   ];
 
   static const _serverUrlKey = 'server_base_url';
+  static const defaultCloudUrl =
+      'https://app-production-2c8396a1.up.railway.app';
 
   List<SplitSession> _sessions = [];
   String _serverUrl = '';
@@ -47,7 +49,10 @@ class SplitVisionProvider extends ChangeNotifier {
 
   Future<void> load() async {
     _sessions = await SplitVisionDb.instance.getSessions();
-    _serverUrl = await SplitVisionDb.instance.getConfig(_serverUrlKey) ?? '';
+    final savedUrl = await SplitVisionDb.instance.getConfig(_serverUrlKey);
+    _serverUrl = (savedUrl == null || savedUrl.trim().isEmpty)
+        ? defaultCloudUrl
+        : savedUrl;
     notifyListeners();
 
     if (_serverUrl.isNotEmpty) {
