@@ -47,5 +47,50 @@ void main() {
       expect(SplitPaymentRule.of('PLIN').requiresEvidence, isTrue);
       expect(SplitPaymentRule.of('EFECTIVO').requiresEvidence, isFalse);
     });
+
+    test('Simplificación de deudas reduce transferencias cruzadas al mínimo', () {
+      final session = SplitSession(
+        id: 's1',
+        title: 'Viaje',
+        merchant: '',
+        createdAt: DateTime(2026, 12, 1),
+        state: SplitReceiptState.extraido,
+        tipPercent: 0,
+        participants: const [
+          SplitParticipant(id: 'a', name: 'Angel', colorValue: 0xFF2E7D32, isHost: true),
+          SplitParticipant(id: 'c', name: 'Camila', colorValue: 0xFF64B5F6),
+          SplitParticipant(id: 'd', name: 'Diego', colorValue: 0xFFFFB74D),
+        ],
+        items: const [
+          SplitItem(
+            id: 'i1',
+            name: 'Hotel',
+            quantity: 1,
+            unitPrice: 90,
+            assignedParticipantIds: ['a', 'c', 'd'],
+            paidByParticipantId: 'a',
+          ),
+          SplitItem(
+            id: 'i2',
+            name: 'Taxi',
+            quantity: 1,
+            unitPrice: 30,
+            assignedParticipantIds: ['a', 'c', 'd'],
+            paidByParticipantId: 'c',
+          ),
+        ],
+      );
+
+      final simplified = HamiltonSplitter.simplifyGroupDebts(session);
+      expect(simplified.netBalanceCentsByParticipant['a'], 5000);
+      expect(simplified.netBalanceCentsByParticipant['c'], -1000);
+      expect(simplified.netBalanceCentsByParticipant['d'], -4000);
+      expect(simplified.transfers.length, 2);
+      expect(simplified.savedTransfers, 2);
+      expect(
+        simplified.transfers.fold<int>(0, (sum, t) => sum + t.amountCents),
+        5000,
+      );
+    });
   });
 }

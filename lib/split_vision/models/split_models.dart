@@ -178,6 +178,7 @@ class SplitItem {
     required this.quantity,
     required this.unitPrice,
     required this.assignedParticipantIds,
+    this.paidByParticipantId,
   });
 
   final String id;
@@ -185,6 +186,7 @@ class SplitItem {
   final int quantity;
   final double unitPrice;
   final List<String> assignedParticipantIds;
+  final String? paidByParticipantId;
 
   double get totalPrice => quantity * unitPrice;
 
@@ -194,6 +196,7 @@ class SplitItem {
     int? quantity,
     double? unitPrice,
     List<String>? assignedParticipantIds,
+    String? paidByParticipantId,
   }) {
     return SplitItem(
       id: id ?? this.id,
@@ -202,6 +205,7 @@ class SplitItem {
       unitPrice: unitPrice ?? this.unitPrice,
       assignedParticipantIds:
           assignedParticipantIds ?? this.assignedParticipantIds,
+      paidByParticipantId: paidByParticipantId ?? this.paidByParticipantId,
     );
   }
 
@@ -211,6 +215,8 @@ class SplitItem {
         'quantity': quantity,
         'unitPrice': unitPrice,
         'assignedParticipantIds': assignedParticipantIds,
+        if (paidByParticipantId != null)
+          'paidByParticipantId': paidByParticipantId,
       };
 
   factory SplitItem.fromMap(Map<String, dynamic> map) => SplitItem(
@@ -223,6 +229,7 @@ class SplitItem {
                     ?.map((e) => e.toString())
                     .toList() ??
                 const [],
+        paidByParticipantId: map['paidByParticipantId'] as String?,
       );
 }
 

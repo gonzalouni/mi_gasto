@@ -510,6 +510,7 @@ class SplitVisionProvider extends ChangeNotifier {
     required int quantity,
     required double unitPrice,
     List<String>? assignedIds,
+    String? paidByParticipantId,
   }) async {
     final session = byId(sessionId);
     if (session == null || session.isConfirmed) return;
@@ -524,11 +525,28 @@ class SplitVisionProvider extends ChangeNotifier {
       quantity: quantity <= 0 ? 1 : quantity,
       unitPrice: unitPrice,
       assignedParticipantIds: defaultAssigned,
+      paidByParticipantId: paidByParticipantId,
     );
 
     await saveSession(
       session.copyWith(items: [...session.items, newItem]),
     );
+  }
+
+  Future<void> updateItemPayer({
+    required String sessionId,
+    required String itemId,
+    required String payerId,
+  }) async {
+    final session = byId(sessionId);
+    if (session == null || session.isConfirmed) return;
+
+    final updatedItems = session.items.map((item) {
+      if (item.id != itemId) return item;
+      return item.copyWith(paidByParticipantId: payerId);
+    }).toList();
+
+    await saveSession(session.copyWith(items: updatedItems));
   }
 
   Future<void> addItemsFromOcr({

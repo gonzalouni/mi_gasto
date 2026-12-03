@@ -175,6 +175,13 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                           itemId: item.id,
                           participantId: participantId,
                         ),
+                        onChangePayer: session.isConfirmed
+                            ? null
+                            : (payerId) => splitProvider.updateItemPayer(
+                                  sessionId: session.id,
+                                  itemId: item.id,
+                                  payerId: payerId,
+                                ),
                         onDelete: session.isConfirmed
                             ? null
                             : () => splitProvider.removeItem(
@@ -184,6 +191,19 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                       ),
                     ),
               ] else ...[
+                _SimplifiedDebtsCard(
+                  session: session,
+                  result: HamiltonSplitter.simplifyGroupDebts(session),
+                  currency: currency,
+                  onPayTransfer: (fromParticipant, amount) => _showPaymentDialog(
+                    context,
+                    session,
+                    fromParticipant,
+                    amount,
+                    currency,
+                  ),
+                ),
+                const SizedBox(height: 12),
                 for (final participant in session.participants)
                   RepaintBoundary(
                     key: ValueKey(participant.id),
@@ -866,6 +886,7 @@ class _ItemAssignmentCard extends StatelessWidget {
     required this.item,
     required this.currency,
     required this.onToggleParticipant,
+    this.onChangePayer,
     this.onDelete,
   });
 
@@ -873,6 +894,7 @@ class _ItemAssignmentCard extends StatelessWidget {
   final SplitItem item;
   final String currency;
   final ValueChanged<String> onToggleParticipant;
+  final ValueChanged<String>? onChangePayer;
   final VoidCallback? onDelete;
 
   @override
@@ -880,6 +902,15 @@ class _ItemAssignmentCard extends StatelessWidget {
     final assignedCount = item.assignedParticipantIds.length;
     final perPerson =
         assignedCount > 0 ? item.totalPrice / assignedCount : item.totalPrice;
+    final defaultPayer = session.participants.firstWhere(
+      (p) => p.isHost,
+      orElse: () => session.participants.first,
+    );
+    final currentPayer = session.participants.firstWhere(
+      (p) => p.id == item.paidByParticipantId,
+      orElse: () => defaultPayer,
+    );
+    final scheme = Theme.of(context).colorScheme;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -922,6 +953,69 @@ class _ItemAssignmentCard extends StatelessWidget {
                   ),
               ],
             ),
+            if (session.participants.length > 1) ...[
+              const SizedBox(height: 6),
+              PopupMenuButton<String>(
+                enabled: onChangePayer != null,
+                onSelected: (id) => onChangePayer?.call(id),
+                itemBuilder: (_) => session.participants
+                    .map(
+                      (p) => PopupMenuItem<String>(
+                        value: p.id,
+                        child: Row(
+                          children: [
+                            Icon(
+                              p.id == currentPayer.id
+                                  ? Icons.radio_button_checked_rounded
+                                  : Icons.radio_button_off_rounded,
+                              size: 16,
+                              color: scheme.primary,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(p.name),
+                          ],
+                        ),
+                      ),
+                    )
+                    .toList(),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.secondaryContainer.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.payments_outlined,
+                        size: 14,
+                        color: scheme.onSecondaryContainer,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Pagó: ${currentPayer.name}',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSecondaryContainer,
+                            ),
+                      ),
+                      if (onChangePayer != null) ...[
+                        const SizedBox(width: 2),
+                        Icon(
+                          Icons.arrow_drop_down_rounded,
+                          size: 16,
+                          color: scheme.onSecondaryContainer,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             Wrap(
               spacing: 6,
@@ -939,6 +1033,170 @@ class _ItemAssignmentCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _SimplifiedDebtsCard extends StatelessWidget {
+  const _SimplifiedDebtsCard({
+    required this.session,
+    required this.result,
+    required this.currency,
+    required this.onPayTransfer,
+  });
+
+  final SplitSession session;
+  final DebtSimplificationResult result;
+  final String currency;
+  final void Function(SplitParticipant from, double amount) onPayTransfer;
+
+  SplitParticipant? _findParticipant(String id) {
+    for (final p in session.participants) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: scheme.primary.withValues(alpha: 0.25),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.auto_graph_rounded, size: 20, color: scheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Simplificación de deudas',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              if (result.savedTransfers > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.green.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '-${result.savedTransfers} ${result.savedTransfers == 1 ? 'pago' : 'pagos'}',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: Colors.green.shade800,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (result.transfers.isEmpty)
+            Text(
+              'Todos los saldos del grupo están equilibrados en ${formatMoney(0, currency)}.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            )
+          else ...[
+            Text(
+              'Mínimo de transferencias para dejar al grupo en cero (${result.transfers.length}):',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (final transfer in result.transfers)
+              Builder(
+                builder: (_) {
+                  final from = _findParticipant(transfer.fromParticipantId);
+                  final to = _findParticipant(transfer.toParticipantId);
+                  if (from == null || to == null) {
+                    return const SizedBox.shrink();
+                  }
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: scheme.surface,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 6,
+                            runSpacing: 2,
+                            children: [
+                              Text(
+                                from.name,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 15,
+                                color: scheme.primary,
+                              ),
+                              Text(
+                                to.name,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          formatMoney(transfer.amount, currency),
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: scheme.primary,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonal(
+                          onPressed: () =>
+                              onPayTransfer(from, transfer.amount),
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          child: Text(from.isPaid ? 'Ver' : 'Pagar'),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+          ],
+        ],
       ),
     );
   }
