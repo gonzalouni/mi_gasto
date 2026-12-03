@@ -16,6 +16,7 @@ import '../models/split_models.dart';
 import '../providers/split_vision_provider.dart';
 import '../utils/hamilton_splitter.dart';
 import 'ocr_review_screen.dart';
+import 'smart_payment_sheet.dart';
 
 class SplitSessionDetailScreen extends StatefulWidget {
   const SplitSessionDetailScreen({super.key, required this.sessionId});
@@ -584,106 +585,13 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
     SplitParticipant participant,
     double shareAmount,
     String currency,
-  ) async {
-    var selectedMethod = participant.paymentMethod;
-    var isPaid = participant.isPaid;
-    final voucherCtrl = TextEditingController(text: participant.voucherRef);
-
-    await showDialog<void>(
+  ) {
+    return showSmartPaymentSheet(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final rule = SplitPaymentRule.of(selectedMethod);
-          return AlertDialog(
-            title: Text('Pago de ${participant.name}'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Total a pagar: ${formatMoney(shareAmount, currency)}',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    initialValue: selectedMethod,
-                    decoration: const InputDecoration(
-                      labelText: 'Método de pago',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: SplitPaymentRule.table.values
-                        .map(
-                          (r) => DropdownMenuItem(
-                            value: r.method,
-                            child: Text(r.label),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (val) {
-                      if (val != null) {
-                        setDialogState(() => selectedMethod = val);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    rule.helperText,
-                    style: Theme.of(ctx).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: voucherCtrl,
-                    decoration: InputDecoration(
-                      labelText: rule.requiresEvidence
-                          ? 'Código de operación / Voucher *'
-                          : 'Nota opcional',
-                      hintText: rule.requiresEvidence
-                          ? 'Ej. OP-938102'
-                          : 'Pagado en el momento',
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Marcar como pagado'),
-                    value: isPaid,
-                    onChanged: (v) => setDialogState(() => isPaid = v),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogCtx).pop(),
-                child: const Text('Cancelar'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  final err = await context
-                      .read<SplitVisionProvider>()
-                      .markParticipantPayment(
-                        sessionId: session.id,
-                        participantId: participant.id,
-                        isPaid: isPaid,
-                        paymentMethod: selectedMethod,
-                        voucherRef: voucherCtrl.text,
-                      );
-                  if (!ctx.mounted) return;
-                  if (err != null) {
-                    ScaffoldMessenger.of(context)
-                        .showSnackBar(SnackBar(content: Text(err)));
-                  } else {
-                    Navigator.of(dialogCtx).pop();
-                  }
-                },
-                child: const Text('Guardar'),
-              ),
-            ],
-          );
-        },
-      ),
+      session: session,
+      participant: participant,
+      shareAmount: shareAmount,
+      currency: currency,
     );
   }
 

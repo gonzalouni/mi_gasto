@@ -21,11 +21,13 @@ class SplitVisionProvider extends ChangeNotifier {
 
   static const _serverUrlKey = 'server_base_url';
   static const _authSessionKey = 'auth_session_json';
+  static const _walletPhoneKey = 'wallet_phone';
   static const defaultCloudUrl =
       'https://app-production-2c8396a1.up.railway.app';
 
   List<SplitSession> _sessions = [];
   String _serverUrl = '';
+  String _walletPhone = '';
   bool _serverConnected = false;
   SplitAuthSession? _authSession;
   List<CloudEventSummary> _cloudEvents = [];
@@ -36,6 +38,9 @@ class SplitVisionProvider extends ChangeNotifier {
 
   List<SplitSession> get sessions => _sessions;
   String get serverUrl => _serverUrl;
+  String get walletPhone => _walletPhone.isNotEmpty
+      ? _walletPhone
+      : (_authSession?.phone ?? '');
   bool get serverConnected => _serverConnected;
   bool get hasServerConfigured => _serverUrl.trim().isNotEmpty;
   SplitAuthSession? get authSession => _authSession;
@@ -70,6 +75,8 @@ class SplitVisionProvider extends ChangeNotifier {
         : savedUrl;
     final savedAuth = await SplitVisionDb.instance.getConfig(_authSessionKey);
     _authSession = SplitAuthSession.fromJsonString(savedAuth);
+    _walletPhone =
+        await SplitVisionDb.instance.getConfig(_walletPhoneKey) ?? '';
     _initialized = true;
     notifyListeners();
 
@@ -286,6 +293,40 @@ class SplitVisionProvider extends ChangeNotifier {
     return SplitApiClient.instance.uploadReceiptForOcr(
       rawBaseUrl: _serverUrl,
       filePath: filePath,
+    );
+  }
+
+  Future<void> setWalletPhone(String phone) async {
+    _walletPhone = phone.trim();
+    await SplitVisionDb.instance.setConfig(_walletPhoneKey, _walletPhone);
+    notifyListeners();
+  }
+
+  Future<VoucherOcrResult> scanPaymentVoucher(
+    String filePath, {
+    double? expectedAmount,
+  }) {
+    return SplitApiClient.instance.scanPaymentVoucher(
+      rawBaseUrl: _serverUrl,
+      filePath: filePath,
+      expectedAmount: expectedAmount,
+    );
+  }
+
+  Future<String?> registerVerifiedVoucher({
+    required String operationCode,
+    required String wallet,
+    required double amount,
+    String? sessionId,
+    String? imageHash,
+  }) {
+    return SplitApiClient.instance.registerVerifiedVoucher(
+      rawBaseUrl: _serverUrl,
+      operationCode: operationCode,
+      wallet: wallet,
+      amount: amount,
+      sessionId: sessionId,
+      imageHash: imageHash,
     );
   }
 

@@ -27,18 +27,21 @@ class SplitAuthSession {
     required this.sid,
     required this.csrf,
     this.dni,
+    this.phone,
   });
 
   final String username;
   final String sid;
   final String csrf;
   final String? dni;
+  final String? phone;
 
   Map<String, dynamic> toJson() => {
         'username': username,
         'sid': sid,
         'csrf': csrf,
         'dni': dni,
+        'phone': phone,
       };
 
   static SplitAuthSession? fromJsonString(String? raw) {
@@ -55,11 +58,42 @@ class SplitAuthSession {
         sid: sid,
         csrf: csrf,
         dni: map['dni'] as String?,
+        phone: map['phone'] as String?,
       );
     } catch (_) {
       return null;
     }
   }
+}
+
+class VoucherOcrResult {
+  const VoucherOcrResult({
+    this.wallet = 'YAPE',
+    this.amount,
+    this.operationCode,
+    this.dateText,
+    this.recipient,
+    this.imageHash,
+    this.isDuplicate = false,
+    this.duplicateReason,
+    this.amountMatches = false,
+    this.verified = false,
+    this.error,
+  });
+
+  final String wallet;
+  final double? amount;
+  final String? operationCode;
+  final String? dateText;
+  final String? recipient;
+  final String? imageHash;
+  final bool isDuplicate;
+  final String? duplicateReason;
+  final bool amountMatches;
+  final bool verified;
+  final String? error;
+
+  bool get isSuccess => error == null;
 }
 
 class SplitAuthResult {
@@ -471,6 +505,7 @@ class SplitApiClient {
             sid: sid,
             csrf: (decoded['csrf'] ?? '').toString(),
             dni: dni.trim(),
+            phone: phone.trim(),
           ),
         );
       }
@@ -649,6 +684,143 @@ class SplitApiClient {
       return res.statusCode >= 200 && res.statusCode < 300;
     } catch (_) {
       return false;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<VoucherOcrResult> scanPaymentVoucher({
+    required String rawBaseUrl,
+    required String filePath,
+    double? expectedAmount,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty) {
+      return const VoucherOcrResult(
+        error: 'Configura primero la URL del servidor.',
+      );
+    }
+
+    final file = File(filePath);
+    if (!await file.exists()) {
+      return const VoucherOcrResult(
+        error: 'No se encontró la captura seleccionada.',
+      );
+    }
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final uri = Uri.parse('$baseUrl/api/payments/ocr-voucher');
+      final boundary = '----SplitVisionVoucher${const Uuid().v4()}';
+      final request = await client
+          .postUrl(uri)
+          .timeout(const Duration(seconds: 25));
+      request.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'multipart/form-data; boundary=$boundary',
+      );
+
+      final filename = p.basename(filePath);
+      final mimeType = _mimeTypeFor(filePath);
+      final bytes = await file.readAsBytes();
+
+      final parts = <List<int>>[];
+      if (expectedAmount != null && expectedAmount > 0) {
+        parts.add(
+          utf8.encode(
+            '--$boundary\r\n'
+            'Content-Disposition: form-data; name="expectedAmount"\r\n\r\n'
+            '${expectedAmount.toStringAsFixed(2)}\r\n',
+          ),
+        );
+      }
+      parts.add(
+        utf8.encode(
+          '--$boundary\r\n'
+          'Content-Disposition: form-data; name="file"; filename="$filename"\r\n'
+          'Content-Type: $mimeType\r\n\r\n',
+        ),
+      );
+      parts.add(bytes);
+      parts.add(utf8.encode('\r\n--$boundary--\r\n'));
+
+      request.contentLength =
+          parts.fold<int>(0, (sum, part) => sum + part.length);
+      for (final part in parts) {
+        request.add(part);
+      }
+
+      final response = await request.close().timeout(
+            const Duration(seconds: 30),
+          );
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return VoucherOcrResult(
+          error: _extractErrorMessage(body, response.statusCode),
+        );
+      }
+
+      final decoded = jsonDecode(body);
+      if (decoded is! Map<String, dynamic>) {
+        return const VoucherOcrResult(
+          error: 'Respuesta inesperada del servidor OCR.',
+        );
+      }
+
+      return VoucherOcrResult(
+        wallet: (decoded['wallet'] ?? 'YAPE').toString(),
+        amount: (decoded['amount'] as num?)?.toDouble(),
+        operationCode: decoded['operationCode'] as String?,
+        dateText: decoded['dateText'] as String?,
+        recipient: decoded['recipient'] as String?,
+        imageHash: decoded['imageHash'] as String?,
+        isDuplicate: decoded['isDuplicate'] == true,
+        duplicateReason: decoded['duplicateReason'] as String?,
+        amountMatches: decoded['amountMatches'] == true,
+        verified: decoded['verified'] == true,
+      );
+    } on SocketException {
+      return const VoucherOcrResult(
+        error: 'No se pudo conectar con el servidor OCR.',
+      );
+    } catch (_) {
+      return const VoucherOcrResult(
+        error: 'No se pudo procesar la captura del pago.',
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<String?> registerVerifiedVoucher({
+    required String rawBaseUrl,
+    required String operationCode,
+    required String wallet,
+    required double amount,
+    String? sessionId,
+    String? imageHash,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty) return null;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    try {
+      final req = await client
+          .postUrl(Uri.parse('$baseUrl/api/payments/register-voucher'))
+          .timeout(_timeout);
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({
+        'operationCode': operationCode.trim(),
+        'wallet': wallet,
+        'amount': amount,
+        'sessionId': sessionId,
+        'imageHash': imageHash,
+      }));
+      final res = await req.close().timeout(_timeout);
+      final body = await res.transform(utf8.decoder).join();
+      if (res.statusCode >= 200 && res.statusCode < 300) return null;
+      return _extractErrorMessage(body, res.statusCode);
+    } catch (_) {
+      return null;
     } finally {
       client.close(force: true);
     }
