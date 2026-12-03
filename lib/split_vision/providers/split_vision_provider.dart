@@ -169,64 +169,110 @@ class SplitVisionProvider extends ChangeNotifier {
       _cloudEvents = results[0] as List<CloudEventSummary>;
       _invitations = results[1] as List<CloudInvitation>;
 
-      // Sincronizar grupos de Postgres con las sesiones locales
+      // Sincronizar grupos de Postgres + sus ítems/boletas guardados en mobile_rooms
       var changed = false;
       final updatedList = List<SplitSession>.from(_sessions);
 
       for (final ev in _cloudEvents) {
+        final remote = await SplitApiClient.instance.fetchSharedSession(
+          rawBaseUrl: _serverUrl,
+          code: ev.id,
+        );
         final idx = updatedList.indexWhere((s) => s.id == ev.id);
+
         if (idx < 0) {
-          final participants = <SplitParticipant>[];
-          final names = ev.participants.isEmpty
-              ? [auth.username]
-              : ev.participants;
-          for (var i = 0; i < names.length; i++) {
-            final name = names[i];
-            final isMe = name.toLowerCase() == auth.username.toLowerCase();
-            participants.add(
-              SplitParticipant(
-                id: isMe ? 'p_host' : 'p_${ev.id}_$i',
-                name: isMe ? '${auth.username} (Yo)' : name,
-                colorValue: participantPalette[i % participantPalette.length],
-                isHost: isMe,
-              ),
+          SplitSession session;
+          if (remote != null) {
+            final mergedParticipants =
+                List<SplitParticipant>.from(remote.participants);
+            final existingNames = mergedParticipants
+                .map((p) => p.name.replaceAll(' (Yo)', '').toLowerCase())
+                .toSet();
+            for (final name in ev.participants) {
+              if (!existingNames.contains(name.toLowerCase())) {
+                mergedParticipants.add(
+                  SplitParticipant(
+                    id: const Uuid().v4(),
+                    name: name,
+                    colorValue: participantPalette[
+                        mergedParticipants.length % participantPalette.length],
+                  ),
+                );
+              }
+            }
+            session = remote.copyWith(
+              title: ev.name.isNotEmpty ? ev.name : remote.title,
+              participants: mergedParticipants,
             );
-          }
-          final session = SplitSession(
-            id: ev.id,
-            title: ev.name,
-            merchant: '',
-            createdAt: ev.createdAt,
-            state: SplitReceiptState.extraido,
-            tipPercent: 0.0,
-            participants: participants,
-            items: const [],
-          );
-          updatedList.insert(0, session);
-          await SplitVisionDb.instance.upsertSession(session);
-          changed = true;
-        } else if (ev.participants.isNotEmpty) {
-          final existing = updatedList[idx];
-          final existingNames = existing.participants
-              .map((p) => p.name.replaceAll(' (Yo)', '').toLowerCase())
-              .toSet();
-          final merged = List<SplitParticipant>.from(existing.participants);
-          for (final name in ev.participants) {
-            if (!existingNames.contains(name.toLowerCase())) {
-              merged.add(
+          } else {
+            final participants = <SplitParticipant>[];
+            final names =
+                ev.participants.isEmpty ? [auth.username] : ev.participants;
+            for (var i = 0; i < names.length; i++) {
+              final name = names[i];
+              final isMe = name.toLowerCase() == auth.username.toLowerCase();
+              participants.add(
                 SplitParticipant(
-                  id: const Uuid().v4(),
-                  name: name,
-                  colorValue: participantPalette[
-                      merged.length % participantPalette.length],
+                  id: isMe ? 'p_host' : 'p_${ev.id}_$i',
+                  name: isMe ? '${auth.username} (Yo)' : name,
+                  colorValue: participantPalette[i % participantPalette.length],
+                  isHost: isMe,
                 ),
               );
             }
+            session = SplitSession(
+              id: ev.id,
+              title: ev.name,
+              merchant: '',
+              createdAt: ev.createdAt,
+              state: SplitReceiptState.extraido,
+              tipPercent: 0.0,
+              participants: participants,
+              items: const [],
+            );
           }
-          if (merged.length != existing.participants.length) {
-            final next = existing.copyWith(participants: merged);
-            updatedList[idx] = next;
-            await SplitVisionDb.instance.upsertSession(next);
+          updatedList.insert(0, session);
+          await SplitVisionDb.instance.upsertSession(session);
+          changed = true;
+        } else {
+          var current = updatedList[idx];
+          var localModified = false;
+
+          if (remote != null &&
+              (current.items.isEmpty && remote.items.isNotEmpty ||
+                  remote.items.length > current.items.length)) {
+            current = remote.copyWith(
+              title: ev.name.isNotEmpty ? ev.name : remote.title,
+            );
+            localModified = true;
+          }
+
+          if (ev.participants.isNotEmpty) {
+            final existingNames = current.participants
+                .map((p) => p.name.replaceAll(' (Yo)', '').toLowerCase())
+                .toSet();
+            final merged = List<SplitParticipant>.from(current.participants);
+            for (final name in ev.participants) {
+              if (!existingNames.contains(name.toLowerCase())) {
+                merged.add(
+                  SplitParticipant(
+                    id: const Uuid().v4(),
+                    name: name,
+                    colorValue: participantPalette[
+                        merged.length % participantPalette.length],
+                  ),
+                );
+              }
+            }
+            if (merged.length != current.participants.length) {
+              current = current.copyWith(participants: merged);
+              localModified = true;
+            }
+          }
+
+          if (localModified) {
+            updatedList[idx] = current;
+            await SplitVisionDb.instance.upsertSession(current);
             changed = true;
           }
         }
