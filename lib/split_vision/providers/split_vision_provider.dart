@@ -32,6 +32,7 @@ class SplitVisionProvider extends ChangeNotifier {
   SplitAuthSession? _authSession;
   List<CloudEventSummary> _cloudEvents = [];
   List<CloudInvitation> _invitations = [];
+  final Map<String, String> _eventJoinCodes = {};
   bool _loadingCloud = false;
   bool _initialized = false;
   Future<void> _writeQueue = Future.value();
@@ -50,6 +51,8 @@ class SplitVisionProvider extends ChangeNotifier {
   List<CloudEventSummary> get cloudEvents => _cloudEvents;
   List<CloudInvitation> get invitations => _invitations;
   bool get loadingCloud => _loadingCloud;
+
+  String? joinCodeFor(String sessionId) => _eventJoinCodes[sessionId];
 
   int get activeSessionsCount =>
       _sessions.where((s) => !s.isConfirmed).length;
@@ -168,6 +171,11 @@ class SplitVisionProvider extends ChangeNotifier {
       ]);
       _cloudEvents = results[0] as List<CloudEventSummary>;
       _invitations = results[1] as List<CloudInvitation>;
+      for (final ev in _cloudEvents) {
+        if (ev.joinCode != null && ev.joinCode!.isNotEmpty) {
+          _eventJoinCodes[ev.id] = ev.joinCode!;
+        }
+      }
 
       // Sincronizar grupos de Postgres + sus ítems/boletas guardados en mobile_rooms
       var changed = false;
@@ -301,6 +309,35 @@ class SplitVisionProvider extends ChangeNotifier {
     );
   }
 
+  Future<List<UserSearchHit>> searchUsers(String query) async {
+    final auth = _authSession;
+    if (auth == null || _serverUrl.trim().isEmpty) return const [];
+    return SplitApiClient.instance.searchUsers(
+      rawBaseUrl: _serverUrl,
+      auth: auth,
+      query: query,
+    );
+  }
+
+  Future<({SplitSession? session, String? error})> joinGroupByCode(
+    String code,
+  ) async {
+    final auth = _authSession;
+    if (auth == null) {
+      return (session: null, error: 'Inicia sesión primero.');
+    }
+    final res = await SplitApiClient.instance.joinEventByCode(
+      rawBaseUrl: _serverUrl,
+      auth: auth,
+      code: code,
+    );
+    if (res.error != null || res.eventId == null) {
+      return (session: null, error: res.error ?? 'Código no encontrado.');
+    }
+    await refreshCloudGroups();
+    return (session: byId(res.eventId!), error: null);
+  }
+
   Future<bool> respondInvitation({
     required String invitationId,
     required bool accept,
@@ -415,6 +452,10 @@ class SplitVisionProvider extends ChangeNotifier {
       );
       if (createdCloud.eventId != null && createdCloud.eventId!.isNotEmpty) {
         sessionId = createdCloud.eventId!;
+        if (createdCloud.joinCode != null &&
+            createdCloud.joinCode!.isNotEmpty) {
+          _eventJoinCodes[sessionId] = createdCloud.joinCode!;
+        }
       }
     }
 

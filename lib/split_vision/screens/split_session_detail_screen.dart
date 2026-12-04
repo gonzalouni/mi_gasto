@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +16,7 @@ import '../../utils/formatters.dart';
 import '../../widgets/app_icon.dart';
 import '../models/split_models.dart';
 import '../providers/split_vision_provider.dart';
+import '../services/split_api_client.dart';
 import '../utils/hamilton_splitter.dart';
 import 'ocr_review_screen.dart';
 import 'smart_payment_sheet.dart';
@@ -116,6 +119,13 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                       ? null
                       : () => _showAddParticipantDialog(context, session.id),
                 ),
+                if (splitProvider.joinCodeFor(session.id) != null) ...[
+                  const SizedBox(height: 8),
+                  _GroupInviteCodeStrip(
+                    code: splitProvider.joinCodeFor(session.id)!,
+                    groupName: session.title,
+                  ),
+                ],
                 if (!session.isConfirmed) ...[
                   const SizedBox(height: 8),
                   SizedBox(
@@ -402,60 +412,167 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
     final controller = TextEditingController();
     var inviteOnline = provider.isAuthenticated && provider.hasServerConfigured;
     var sending = false;
+    var searching = false;
+    List<UserSearchHit> hits = const [];
+    Timer? debounce;
+
+    Future<void> sendInvite(
+      BuildContext dialogCtx,
+      BuildContext ctx,
+      void Function(void Function()) setDialogState,
+      String query,
+      String displayLabel,
+    ) async {
+      setDialogState(() => sending = true);
+      final err = await provider.inviteFriendToGroup(
+        eventId: sessionId,
+        query: query,
+      );
+      if (!ctx.mounted) return;
+      setDialogState(() => sending = false);
+      Navigator.of(dialogCtx).pop();
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            err ??
+                'Invitación enviada a $displayLabel. Aparecerá cuando acepte.',
+          ),
+        ),
+      );
+    }
 
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('Añadir participante'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (provider.isAuthenticated && provider.hasServerConfigured) ...[
-                SegmentedButton<bool>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(
-                      value: true,
-                      label: Text('Invitar'),
-                      icon: Icon(Icons.person_add_alt_1_rounded, size: 16),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (provider.isAuthenticated &&
+                      provider.hasServerConfigured) ...[
+                    SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(
+                          value: true,
+                          label: Text('Buscar'),
+                          icon: Icon(Icons.person_search_rounded, size: 16),
+                        ),
+                        ButtonSegment(
+                          value: false,
+                          label: Text('Solo local'),
+                          icon: Icon(Icons.person_outline_rounded, size: 16),
+                        ),
+                      ],
+                      selected: {inviteOnline},
+                      onSelectionChanged: sending
+                          ? null
+                          : (s) => setDialogState(() {
+                                inviteOnline = s.first;
+                                hits = const [];
+                              }),
                     ),
-                    ButtonSegment(
-                      value: false,
-                      label: Text('Solo local'),
-                      icon: Icon(Icons.person_outline_rounded, size: 16),
-                    ),
+                    const SizedBox(height: 12),
                   ],
-                  selected: {inviteOnline},
-                  onSelectionChanged: sending
-                      ? null
-                      : (s) => setDialogState(() => inviteOnline = s.first),
-                ),
-                const SizedBox(height: 12),
-              ],
-              TextField(
-                controller: controller,
-                autofocus: true,
-                enabled: !sending,
-                textCapitalization: inviteOnline
-                    ? TextCapitalization.none
-                    : TextCapitalization.words,
-                decoration: InputDecoration(
-                  labelText: inviteOnline
-                      ? 'DNI, teléfono o usuario'
-                      : 'Nombre del participante',
-                  hintText: inviteOnline
-                      ? 'Ej. 71234567, 987654321 o camila'
-                      : 'Ej. Camila, Diego...',
-                  border: const OutlineInputBorder(),
-                ),
+                  TextField(
+                    controller: controller,
+                    autofocus: true,
+                    enabled: !sending,
+                    textCapitalization: inviteOnline
+                        ? TextCapitalization.none
+                        : TextCapitalization.words,
+                    onChanged: (value) {
+                      if (!inviteOnline) return;
+                      debounce?.cancel();
+                      final q = value.trim();
+                      if (q.length < 2) {
+                        setDialogState(() {
+                          hits = const [];
+                          searching = false;
+                        });
+                        return;
+                      }
+                      setDialogState(() => searching = true);
+                      debounce = Timer(const Duration(milliseconds: 280), () async {
+                        final results = await provider.searchUsers(q);
+                        if (!ctx.mounted) return;
+                        setDialogState(() {
+                          hits = results;
+                          searching = false;
+                        });
+                      });
+                    },
+                    decoration: InputDecoration(
+                      labelText: inviteOnline
+                          ? 'Nombre, teléfono o DNI'
+                          : 'Nombre del participante',
+                      hintText: inviteOnline
+                          ? 'Ej. Angel, 979234369 o DNI'
+                          : 'Ej. Camila, Diego...',
+                      prefixIcon: Icon(
+                        inviteOnline
+                            ? Icons.search_rounded
+                            : Icons.person_outline_rounded,
+                        size: 20,
+                      ),
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  if (searching || sending) ...[
+                    const SizedBox(height: 10),
+                    const LinearProgressIndicator(),
+                  ],
+                  if (inviteOnline && hits.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    for (final hit in hits)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: CircleAvatar(
+                          radius: 16,
+                          child: Text(
+                            hit.displayName.isNotEmpty
+                                ? hit.displayName[0].toUpperCase()
+                                : '?',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        title: Text(
+                          hit.displayName,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          [
+                            '@${hit.username}',
+                            if (hit.phoneHint != null) 'Tel: ${hit.phoneHint}',
+                          ].join(' · '),
+                        ),
+                        trailing: FilledButton.tonal(
+                          onPressed: sending
+                              ? null
+                              : () => sendInvite(
+                                    dialogCtx,
+                                    ctx,
+                                    setDialogState,
+                                    hit.username,
+                                    hit.displayName,
+                                  ),
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          child: const Text('Invitar'),
+                        ),
+                      ),
+                  ],
+                ],
               ),
-              if (sending) ...[
-                const SizedBox(height: 12),
-                const LinearProgressIndicator(),
-              ],
-            ],
+            ),
           ),
           actions: [
             TextButton(
@@ -470,22 +587,12 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                       if (value.isEmpty) return;
 
                       if (inviteOnline) {
-                        setDialogState(() => sending = true);
-                        final err = await provider.inviteFriendToGroup(
-                          eventId: sessionId,
-                          query: value,
-                        );
-                        if (!ctx.mounted) return;
-                        setDialogState(() => sending = false);
-                        Navigator.of(dialogCtx).pop();
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              err ??
-                                  'Invitación enviada a "$value". Aparecerá cuando acepte.',
-                            ),
-                          ),
+                        await sendInvite(
+                          dialogCtx,
+                          ctx,
+                          setDialogState,
+                          value,
+                          '"$value"',
                         );
                       } else {
                         await provider.addParticipant(
@@ -496,12 +603,13 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                         Navigator.of(dialogCtx).pop();
                       }
                     },
-              child: Text(inviteOnline ? 'Enviar invitación' : 'Añadir'),
+              child: Text(inviteOnline ? 'Invitar' : 'Añadir'),
             ),
           ],
         ),
       ),
     );
+    debounce?.cancel();
   }
 
   Future<void> _showAddItemDialog(
@@ -874,6 +982,82 @@ class _ParticipantsBar extends StatelessWidget {
               label: const Text('Amigo'),
               onPressed: onAddFriend,
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GroupInviteCodeStrip extends StatelessWidget {
+  const _GroupInviteCodeStrip({
+    required this.code,
+    required this.groupName,
+  });
+
+  final String code;
+  final String groupName;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.key_rounded, size: 16, color: scheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: InkWell(
+              onTap: () async {
+                await Clipboard.setData(ClipboardData(text: code));
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Código $code copiado')),
+                );
+              },
+              child: Row(
+                children: [
+                  Text(
+                    'Código: ',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  Text(
+                    code,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.4,
+                      color: scheme.primary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          FilledButton.tonalIcon(
+            onPressed: () {
+              SharePlus.instance.share(
+                ShareParams(
+                  text:
+                      'Únete a nuestro grupo "$groupName" en MiGasto · SplitVision.\n'
+                      'Abre SplitVision → toca "Unirme con código" e ingresa: $code',
+                  subject: 'Invitación a $groupName · MiGasto',
+                ),
+              );
+            },
+            style: FilledButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            ),
+            icon: const Icon(Icons.share_rounded, size: 15),
+            label: const Text('Compartir'),
+          ),
         ],
       ),
     );

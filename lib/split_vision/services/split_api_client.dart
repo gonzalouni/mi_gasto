@@ -112,6 +112,7 @@ class CloudEventSummary {
     required this.createdAt,
     required this.participants,
     required this.netCents,
+    this.joinCode,
   });
 
   final String id;
@@ -119,6 +120,7 @@ class CloudEventSummary {
   final DateTime createdAt;
   final List<String> participants;
   final int netCents;
+  final String? joinCode;
 
   factory CloudEventSummary.fromJson(Map<String, dynamic> json) {
     final rawParticipants = json['participants'];
@@ -139,6 +141,31 @@ class CloudEventSummary {
           DateTime.now(),
       participants: list,
       netCents: (json['netCents'] as num?)?.toInt() ?? 0,
+      joinCode: json['joinCode']?.toString(),
+    );
+  }
+}
+
+class UserSearchHit {
+  const UserSearchHit({
+    required this.id,
+    required this.username,
+    required this.displayName,
+    this.phoneHint,
+  });
+
+  final String id;
+  final String username;
+  final String displayName;
+  final String? phoneHint;
+
+  factory UserSearchHit.fromJson(Map<String, dynamic> json) {
+    final username = (json['username'] ?? '').toString();
+    return UserSearchHit(
+      id: (json['id'] ?? '').toString(),
+      username: username,
+      displayName: (json['displayName'] ?? username).toString(),
+      phoneHint: json['phoneHint'] as String?,
     );
   }
 }
@@ -574,14 +601,14 @@ class SplitApiClient {
     }
   }
 
-  Future<({String? eventId, String? error})> createEvent({
+  Future<({String? eventId, String? joinCode, String? error})> createEvent({
     required String rawBaseUrl,
     required SplitAuthSession auth,
     required String name,
   }) async {
     final baseUrl = _normalize(rawBaseUrl);
     if (baseUrl.isEmpty) {
-      return (eventId: null, error: 'Servidor no configurado.');
+      return (eventId: null, joinCode: null, error: 'Servidor no configurado.');
     }
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
@@ -594,15 +621,114 @@ class SplitApiClient {
       final res = await req.close().timeout(_timeout);
       final body = await res.transform(utf8.decoder).join();
       if (res.statusCode < 200 || res.statusCode >= 300) {
-        return (eventId: null, error: _extractErrorMessage(body, res.statusCode));
+        return (
+          eventId: null,
+          joinCode: null,
+          error: _extractErrorMessage(body, res.statusCode),
+        );
       }
       final decoded = jsonDecode(body);
       if (decoded is Map<String, dynamic> && decoded['id'] != null) {
-        return (eventId: decoded['id'].toString(), error: null);
+        return (
+          eventId: decoded['id'].toString(),
+          joinCode: decoded['joinCode']?.toString(),
+          error: null,
+        );
       }
-      return (eventId: null, error: 'Respuesta inesperada al crear grupo.');
+      return (
+        eventId: null,
+        joinCode: null,
+        error: 'Respuesta inesperada al crear grupo.',
+      );
     } catch (_) {
-      return (eventId: null, error: 'Error de conexión al crear el grupo.');
+      return (
+        eventId: null,
+        joinCode: null,
+        error: 'Error de conexión al crear el grupo.',
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<({String? eventId, String? name, String? error})> joinEventByCode({
+    required String rawBaseUrl,
+    required SplitAuthSession auth,
+    required String code,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty) {
+      return (eventId: null, name: null, error: 'Servidor no configurado.');
+    }
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final req = await client
+          .postUrl(Uri.parse('$baseUrl/api/events/join-by-code'))
+          .timeout(_timeout);
+      req.headers.contentType = ContentType.json;
+      _attachAuthHeaders(req, auth);
+      req.write(jsonEncode({'code': code.trim().toUpperCase()}));
+      final res = await req.close().timeout(_timeout);
+      final body = await res.transform(utf8.decoder).join();
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return (
+          eventId: null,
+          name: null,
+          error: _extractErrorMessage(body, res.statusCode),
+        );
+      }
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic> && decoded['id'] != null) {
+        return (
+          eventId: decoded['id'].toString(),
+          name: decoded['name']?.toString(),
+          error: null,
+        );
+      }
+      return (
+        eventId: null,
+        name: null,
+        error: 'No se pudo unir al grupo.',
+      );
+    } catch (_) {
+      return (
+        eventId: null,
+        name: null,
+        error: 'Error de conexión al buscar el grupo.',
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<List<UserSearchHit>> searchUsers({
+    required String rawBaseUrl,
+    required SplitAuthSession auth,
+    required String query,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    final q = query.trim();
+    if (baseUrl.isEmpty || q.length < 2) return const [];
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/api/users/search?q=${Uri.encodeQueryComponent(q)}',
+      );
+      final req = await client.getUrl(uri).timeout(_timeout);
+      _attachAuthHeaders(req, auth);
+      final res = await req.close().timeout(_timeout);
+      if (res.statusCode < 200 || res.statusCode >= 300) return const [];
+      final body = await res.transform(utf8.decoder).join();
+      final decoded = jsonDecode(body);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map<String, dynamic>>()
+            .map(UserSearchHit.fromJson)
+            .toList();
+      }
+      return const [];
+    } catch (_) {
+      return const [];
     } finally {
       client.close(force: true);
     }

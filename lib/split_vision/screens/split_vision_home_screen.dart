@@ -48,6 +48,11 @@ class SplitVisionHomeScreen extends StatelessWidget {
             ),
             actions: [
               IconButton(
+                tooltip: 'Unirme con código',
+                icon: const Icon(Icons.group_add_rounded),
+                onPressed: () => _showJoinByCodeDialog(context),
+              ),
+              IconButton(
                 tooltip: 'Actualizar grupos',
                 icon: splitProvider.loadingCloud
                     ? const SizedBox(
@@ -243,6 +248,84 @@ class SplitVisionHomeScreen extends StatelessWidget {
                       );
                     },
               child: const Text('Guardar y probar'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showJoinByCodeDialog(BuildContext context) async {
+    final provider = context.read<SplitVisionProvider>();
+    final codeCtrl = TextEditingController();
+    var joining = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Unirme a un grupo'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Ingresa el código de 6 letras que te compartieron por WhatsApp.',
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: codeCtrl,
+                autofocus: true,
+                enabled: !joining,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  labelText: 'Código del grupo',
+                  hintText: 'Ej. K8P4M2',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (joining) ...[
+                const SizedBox(height: 12),
+                const LinearProgressIndicator(),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: joining ? null : () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: joining
+                  ? null
+                  : () async {
+                      final code = codeCtrl.text.trim();
+                      if (code.length < 4) return;
+                      setDialogState(() => joining = true);
+                      final res = await provider.joinGroupByCode(code);
+                      if (!ctx.mounted) return;
+                      setDialogState(() => joining = false);
+                      Navigator.of(dialogCtx).pop();
+                      if (!context.mounted) return;
+                      if (res.error != null || res.session == null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              res.error ?? 'No se encontró ese código.',
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => SplitSessionDetailScreen(
+                            sessionId: res.session!.id,
+                          ),
+                        ),
+                      );
+                    },
+              child: const Text('Unirme'),
             ),
           ],
         ),
