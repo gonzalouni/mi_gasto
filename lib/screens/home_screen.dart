@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/receipt.dart';
 import '../models/transaction.dart';
 import '../providers/accounts_provider.dart';
 import '../providers/categories_provider.dart';
@@ -15,6 +16,7 @@ import 'add_transaction_screen.dart';
 import 'budgets_screen.dart';
 import 'payments_screen.dart';
 import 'reports_screen.dart';
+import 'scan_receipt_screen.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -24,36 +26,94 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final List<Widget> _pages;
   int _index = 0;
+  int? _previousIndex;
+  int _direction = 1;
 
   static const _titles = ['MiGasto', 'Reportes', 'Presupuestos', 'Cuentas', 'Ajustes'];
 
   @override
-  Widget build(BuildContext context) {
-    final pages = [
-      const _SummaryTab(),
-      const ReportsScreen(),
-      const BudgetsScreen(),
-      const AccountsScreen(),
-      const SettingsScreen(),
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+      value: 1,
+    )..addStatusListener(_handleAnimationStatus);
+    _pages = const [
+      _SummaryTab(),
+      ReportsScreen(),
+      BudgetsScreen(),
+      AccountsScreen(),
+      SettingsScreen(),
     ];
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _handleAnimationStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed && mounted) {
+      setState(() => _previousIndex = null);
+    }
+  }
+
+  void _goTo(int index) {
+    if (index == _index) return;
+    FocusScope.of(context).unfocus();
+    _controller.stop();
+    setState(() {
+      _previousIndex = _index;
+      _direction = index > _index ? 1 : -1;
+      _index = index;
+    });
+    _controller.forward(from: 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(_titles[_index])),
-      body: pages[_index],
-      floatingActionButton: _index == 0
-          ? FloatingActionButton.extended(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                    builder: (_) => const AddTransactionScreen()),
-              ),
-              icon: const AppIcon('add'),
-              label: const Text('Añadir'),
-            )
-          : null,
+      appBar: AppBar(
+        title: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 200),
+          child: Text(
+            _titles[_index],
+            key: ValueKey(_index),
+          ),
+        ),
+      ),
+      body: Stack(
+        fit: StackFit.expand,
+        children: _buildPages(),
+      ),
+      floatingActionButton: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 200),
+        transitionBuilder: (child, animation) => ScaleTransition(
+          scale: animation,
+          child: FadeTransition(opacity: animation, child: child),
+        ),
+        child: _index == 0
+            ? FloatingActionButton.extended(
+                key: const ValueKey('add-fab'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                      builder: (_) => const AddTransactionScreen()),
+                ),
+                icon: const AppIcon('add'),
+                label: const Text('Añadir'),
+              )
+            : const SizedBox.shrink(key: ValueKey('no-fab')),
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (value) => setState(() => _index = value),
+        onDestinationSelected: _goTo,
         destinations: [
           NavigationDestination(
             icon: AppIcon('home'),
@@ -77,6 +137,89 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  List<Widget> _buildPages() {
+    final children = <Widget>[];
+    for (var i = 0; i < _pages.length; i++) {
+      if (i == _index) continue;
+      children.add(
+        _AnimatedPage(
+          key: ValueKey(i),
+          controller: _controller,
+          isCurrent: false,
+          isPrevious: i == _previousIndex,
+          direction: _direction,
+          child: _pages[i],
+        ),
+      );
+    }
+    children.add(
+      _AnimatedPage(
+        key: ValueKey(_index),
+        controller: _controller,
+        isCurrent: true,
+        isPrevious: false,
+        direction: _direction,
+        child: _pages[_index],
+      ),
+    );
+    return children;
+  }
+}
+
+class _AnimatedPage extends StatelessWidget {
+  const _AnimatedPage({
+    super.key,
+    required this.child,
+    required this.controller,
+    required this.isCurrent,
+    required this.isPrevious,
+    required this.direction,
+  });
+
+  final Widget child;
+  final Animation<double> controller;
+  final bool isCurrent;
+  final bool isPrevious;
+  final int direction;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = isCurrent || isPrevious;
+    return AnimatedBuilder(
+      animation: controller,
+      child: TickerMode(enabled: active, child: child),
+      builder: (context, child) {
+        final t =
+            active ? Curves.easeInOutCubic.transform(controller.value) : 0.0;
+        final double dx;
+        final double opacity;
+        if (isCurrent) {
+          dx = direction * (1 - t) * 0.22;
+          opacity = t;
+        } else if (isPrevious) {
+          dx = -direction * t * 0.12;
+          opacity = 1 - t;
+        } else {
+          dx = 0;
+          opacity = 0;
+        }
+        return IgnorePointer(
+          ignoring: !isCurrent,
+          child: ExcludeSemantics(
+            excluding: !isCurrent,
+            child: Opacity(
+              opacity: opacity.clamp(0.0, 1.0),
+              child: FractionalTranslation(
+                translation: Offset(dx, 0),
+                child: child,
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -144,6 +287,28 @@ class _SummaryTabState extends State<_SummaryTab> {
             BalanceCard(
               summary: transactions.summary,
               currency: settings.currency,
+            ),
+            Card(
+              margin: const EdgeInsets.only(top: 8),
+              child: ListTile(
+                onTap: () async {
+                  final parsed = await Navigator.of(context).push<ParsedReceipt>(
+                    MaterialPageRoute(
+                      builder: (_) => const ScanReceiptScreen(),
+                    ),
+                  );
+                  if (parsed == null || !context.mounted) return;
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => AddTransactionScreen(receipt: parsed),
+                    ),
+                  );
+                },
+                leading: const AppIcon('scan'),
+                title: const Text('Escanear recibo'),
+                subtitle: const Text('Completa un gasto desde una foto'),
+                trailing: const AppIcon('caretRight', size: 20),
+              ),
             ),
             Card(
               margin: const EdgeInsets.only(top: 8),

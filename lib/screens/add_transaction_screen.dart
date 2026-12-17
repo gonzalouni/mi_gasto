@@ -3,21 +3,28 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
+import '../models/receipt.dart';
 import '../models/transaction.dart';
 import '../providers/accounts_provider.dart';
 import '../providers/budgets_provider.dart';
 import '../providers/categories_provider.dart';
+import '../providers/receipts_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/transactions_provider.dart';
 import '../services/budget_alerts.dart';
+import '../services/receipt_image_store.dart';
 import '../utils/calculations.dart';
 import '../utils/formatters.dart';
+import '../utils/receipt_categories.dart';
 import '../widgets/app_icon.dart';
+import 'receipt_review_screen.dart';
+import 'scan_receipt_screen.dart';
 
 class AddTransactionScreen extends StatefulWidget {
-  const AddTransactionScreen({super.key, this.existing});
+  const AddTransactionScreen({super.key, this.existing, this.receipt});
 
   final AppTransaction? existing;
+  final ParsedReceipt? receipt;
 
   @override
   State<AddTransactionScreen> createState() => _AddTransactionScreenState();
@@ -32,6 +39,8 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   String? _accountId;
   String? _toAccountId;
   late DateTime _date;
+  ParsedReceipt? _receiptDraft;
+  bool _removeReceipt = false;
 
   bool get _isEditing => widget.existing != null;
 
@@ -51,6 +60,17 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       _date = existing.date;
     } else {
       _date = DateTime.now();
+      final receipt = widget.receipt;
+      if (receipt != null) {
+        _prefillFromReceipt(
+          receipt,
+          suggested: suggestCategoryId(
+            '${receipt.merchant} '
+            '${receipt.items.map((item) => item.description).join(' ')}',
+          ),
+          categories: context.read<CategoriesProvider>(),
+        );
+      }
     }
   }
 
@@ -106,8 +126,13 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
             onSelectionChanged: (selection) => setState(() {
               _type = selection.first;
               _categoryId = null;
+              if (_type != 'expense') {
+                _receiptDraft = null;
+                _removeReceipt = false;
+              }
             }),
           ),
+          _buildReceiptSection(settings.currency),
           const SizedBox(height: 16),
           TextField(
             controller: _amountController,
@@ -223,6 +248,127 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     );
   }
 
+  Widget _buildReceiptSection(String currency) {
+    if (_type != 'expense') return const SizedBox.shrink();
+    final draft = _receiptDraft;
+    if (draft == null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: OutlinedButton.icon(
+          onPressed: _scanReceipt,
+          icon: const AppIcon('scan', size: 20),
+          label: const Text('Escanear recibo'),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+          child: Row(
+            children: [
+              const AppIcon('receiptText', size: 28),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      draft.merchant,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    Text(
+                      '${formatMoney(draft.total, currency)} · '
+                      '${draft.items.length} ítems',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                icon: const AppIcon('edit', size: 18),
+                tooltip: 'Editar recibo',
+                onPressed: _editReceiptDraft,
+              ),
+              IconButton(
+                icon: const AppIcon('closeCircle', size: 18),
+                tooltip: 'Quitar recibo',
+                onPressed: _clearReceipt,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _scanReceipt() async {
+    final parsed = await Navigator.of(context).push<ParsedReceipt>(
+      MaterialPageRoute(builder: (_) => const ScanReceiptScreen()),
+    );
+    if (parsed == null || !mounted) return;
+    _applyReceipt(parsed);
+  }
+
+  Future<void> _editReceiptDraft() async {
+    final draft = _receiptDraft;
+    if (draft == null) return;
+    final edited = await Navigator.of(context).push<ParsedReceipt>(
+      MaterialPageRoute(builder: (_) => ReceiptReviewScreen(parsed: draft)),
+    );
+    if (edited == null || !mounted) return;
+    _applyReceipt(edited);
+  }
+
+  void _applyReceipt(ParsedReceipt parsed) {
+    final previousMerchant = _receiptDraft?.merchant;
+    final categories = context.read<CategoriesProvider>();
+    final suggested = suggestCategoryId(
+      '${parsed.merchant} '
+      '${parsed.items.map((item) => item.description).join(' ')}',
+    );
+    setState(() {
+      _prefillFromReceipt(
+        parsed,
+        previousMerchant: previousMerchant,
+        suggested: suggested,
+        categories: categories,
+      );
+    });
+  }
+
+  void _prefillFromReceipt(
+    ParsedReceipt parsed, {
+    String? previousMerchant,
+    String? suggested,
+    CategoriesProvider? categories,
+  }) {
+    _receiptDraft = parsed;
+    _removeReceipt = false;
+    _type = 'expense';
+    _amountController.text = parsed.total == parsed.total.roundToDouble()
+        ? parsed.total.toInt().toString()
+        : parsed.total.toStringAsFixed(2);
+    _date = parsed.date;
+    final note = _noteController.text.trim();
+    if (note.isEmpty || note == previousMerchant) {
+      _noteController.text = parsed.merchant;
+    }
+    if (suggested != null && categories?.byId(suggested) != null) {
+      _categoryId = suggested;
+    }
+  }
+
+  void _clearReceipt() {
+    setState(() {
+      _receiptDraft = null;
+      _removeReceipt = true;
+    });
+  }
+
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
       context: context,
@@ -269,6 +415,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     final currency = settingsProvider.currency;
     final budgets = context.read<BudgetsProvider>();
     final categories = context.read<CategoriesProvider>();
+    final receipts = context.read<ReceiptsProvider>();
     final before = transactions.all;
     final existing = widget.existing;
 
@@ -320,6 +467,38 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       await transactions.update(transaction);
     }
     await accounts.load();
+
+    if (_type == 'expense') {
+      final draft = _receiptDraft;
+      final existingReceipt = receipts.forTransaction(transaction.id);
+      if (draft != null) {
+        final receipt = Receipt(
+          id: existingReceipt?.id ?? const Uuid().v4(),
+          transactionId: transaction.id,
+          merchant: draft.merchant,
+          ruc: draft.ruc,
+          date: draft.date,
+          subtotal: draft.subtotal,
+          igv: draft.igv,
+          total: draft.total,
+          items: draft.items,
+          rawText: draft.rawText,
+          imagePath: draft.imagePath ?? existingReceipt?.imagePath,
+          createdAt: existingReceipt?.createdAt ?? DateTime.now(),
+        );
+        if (existingReceipt == null) {
+          await receipts.add(receipt);
+        } else {
+          await receipts.update(receipt);
+        }
+      } else if (_removeReceipt && existingReceipt != null) {
+        final imagePath = existingReceipt.imagePath;
+        await receipts.remove(existingReceipt.id);
+        if (imagePath != null) {
+          await ReceiptImageStore.delete(imagePath);
+        }
+      }
+    }
 
     // Aviso si este gasto fue el que cruzó el 80% o el 100% del presupuesto.
     if (_type == 'expense') {

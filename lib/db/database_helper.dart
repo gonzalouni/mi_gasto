@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 import '../models/account.dart';
 import '../models/budget.dart';
 import '../models/category.dart';
+import '../models/receipt.dart';
 import '../models/recurring.dart';
 import '../models/transaction.dart';
 
@@ -12,7 +13,7 @@ class DatabaseHelper {
 
   static final DatabaseHelper instance = DatabaseHelper._();
 
-  static const int backupVersion = 4;
+  static const int backupVersion = 5;
 
   Database? _database;
 
@@ -22,7 +23,7 @@ class DatabaseHelper {
     final path = p.join(await getDatabasesPath(), 'mi_gasto.db');
     return openDatabase(
       path,
-      version: 5,
+      version: 6,
       onCreate: (db, version) async {
         // El saldo de cada cuenta no se guarda: se calcula sumando movimientos.
         await db.execute('''
@@ -86,6 +87,24 @@ class DatabaseHelper {
             active INTEGER NOT NULL DEFAULT 1
           )
         ''');
+        await db.execute('''
+          CREATE TABLE receipts (
+            id TEXT PRIMARY KEY,
+            transaction_id TEXT,
+            merchant TEXT NOT NULL DEFAULT '',
+            ruc TEXT NOT NULL DEFAULT '',
+            receipt_date INTEGER NOT NULL,
+            subtotal REAL,
+            igv REAL,
+            total REAL NOT NULL DEFAULT 0,
+            items_json TEXT NOT NULL DEFAULT '[]',
+            raw_text TEXT NOT NULL DEFAULT '',
+            image_path TEXT,
+            created_at INTEGER NOT NULL
+          )
+        ''');
+        await db.execute(
+            'CREATE INDEX idx_receipts_transaction ON receipts (transaction_id)');
         await _seed(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
@@ -116,6 +135,26 @@ class DatabaseHelper {
               active INTEGER NOT NULL DEFAULT 1
             )
           ''');
+        }
+        if (oldVersion < 6) {
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS receipts (
+              id TEXT PRIMARY KEY,
+              transaction_id TEXT,
+              merchant TEXT NOT NULL DEFAULT '',
+              ruc TEXT NOT NULL DEFAULT '',
+              receipt_date INTEGER NOT NULL,
+              subtotal REAL,
+              igv REAL,
+              total REAL NOT NULL DEFAULT 0,
+              items_json TEXT NOT NULL DEFAULT '[]',
+              raw_text TEXT NOT NULL DEFAULT '',
+              image_path TEXT,
+              created_at INTEGER NOT NULL
+            )
+          ''');
+          await db.execute(
+              'CREATE INDEX IF NOT EXISTS idx_receipts_transaction ON receipts (transaction_id)');
         }
         // Idempotente: agrega categorías nuevas sin tocar las existentes.
         await _seed(db);
@@ -314,6 +353,41 @@ class DatabaseHelper {
     await (await database).delete('recurring', where: 'id = ?', whereArgs: [id]);
   }
 
+  // Recibos ----------------------------------------------------------------
+
+  Future<List<Receipt>> getReceipts() async {
+    final rows =
+        await (await database).query('receipts', orderBy: 'created_at DESC');
+    return rows.map(Receipt.fromMap).toList();
+  }
+
+  Future<Receipt?> getReceiptForTransaction(String transactionId) async {
+    final rows = await (await database).query(
+      'receipts',
+      where: 'transaction_id = ?',
+      whereArgs: [transactionId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : Receipt.fromMap(rows.first);
+  }
+
+  Future<void> insertReceipt(Receipt receipt) async {
+    await (await database).insert('receipts', receipt.toMap());
+  }
+
+  Future<void> updateReceipt(Receipt receipt) async {
+    await (await database).update(
+      'receipts',
+      receipt.toMap(),
+      where: 'id = ?',
+      whereArgs: [receipt.id],
+    );
+  }
+
+  Future<void> deleteReceipt(String id) async {
+    await (await database).delete('receipts', where: 'id = ?', whereArgs: [id]);
+  }
+
   // Respaldo ---------------------------------------------------------------
 
   Future<Map<String, dynamic>> exportAll() async {
@@ -337,6 +411,9 @@ class DatabaseHelper {
       'recurring': (await db.query('recurring'))
           .map((row) => RecurringRule.fromMap(row).toMap())
           .toList(),
+      'receipts': (await db.query('receipts', orderBy: 'created_at'))
+          .map((row) => Receipt.fromMap(row).toMap())
+          .toList(),
       'settings': {
         for (final row in settingsRows)
           row['key'] as String: row['value'] as String,
@@ -348,6 +425,7 @@ class DatabaseHelper {
     final db = await database;
     await db.transaction((txn) async {
       await txn.delete('transactions');
+      await txn.delete('receipts');
       await txn.delete('categories');
       await txn.delete('accounts');
       await txn.delete('budgets');
@@ -376,6 +454,12 @@ class DatabaseHelper {
       if (recurringRows is List) {
         for (final row in recurringRows.cast<Map<String, dynamic>>()) {
           await txn.insert('recurring', RecurringRule.fromMap(row).toMap());
+        }
+      }
+      final receiptRows = data['receipts'];
+      if (receiptRows is List) {
+        for (final row in receiptRows.cast<Map<String, dynamic>>()) {
+          await txn.insert('receipts', Receipt.fromMap(row).toMap());
         }
       }
       final settings =

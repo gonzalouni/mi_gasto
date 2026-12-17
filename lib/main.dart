@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'providers/accounts_provider.dart';
 import 'providers/budgets_provider.dart';
 import 'providers/categories_provider.dart';
+import 'providers/receipts_provider.dart';
 import 'providers/recurring_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/transactions_provider.dart';
@@ -30,6 +31,7 @@ class MiGastoApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => TransactionsProvider()..load()),
         ChangeNotifierProvider(create: (_) => BudgetsProvider()..load()),
         ChangeNotifierProvider(create: (_) => RecurringProvider()..load()),
+        ChangeNotifierProvider(create: (_) => ReceiptsProvider()..load()),
       ],
       child: Consumer<SettingsProvider>(
         builder: (context, settings, _) {
