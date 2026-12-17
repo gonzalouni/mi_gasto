@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../utils/formatters.dart';
+import '../../widgets/app_icon.dart';
 import '../models/split_models.dart';
 import '../providers/split_vision_provider.dart';
 import '../services/split_api_client.dart';
@@ -13,6 +14,7 @@ Future<void> showSmartPaymentSheet({
   required BuildContext context,
   required SplitSession session,
   required SplitParticipant participant,
+  required String participantLabel,
   required double shareAmount,
   required String currency,
 }) {
@@ -24,6 +26,7 @@ Future<void> showSmartPaymentSheet({
     builder: (_) => _SmartPaymentSheet(
       session: session,
       participant: participant,
+      participantLabel: participantLabel,
       shareAmount: shareAmount,
       currency: currency,
     ),
@@ -34,12 +37,14 @@ class _SmartPaymentSheet extends StatefulWidget {
   const _SmartPaymentSheet({
     required this.session,
     required this.participant,
+    required this.participantLabel,
     required this.shareAmount,
     required this.currency,
   });
 
   final SplitSession session;
   final SplitParticipant participant;
+  final String participantLabel;
   final double shareAmount;
   final String currency;
 
@@ -246,7 +251,7 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
       SnackBar(
         content: Text(
           _isPaid
-              ? 'Pago de ${widget.participant.name} registrado.'
+              ? 'Pago de ${widget.participantLabel} registrado.'
               : 'Estado de pago actualizado.',
         ),
       ),
@@ -282,7 +287,7 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Pago de ${widget.participant.name}',
+                        'Pago de ${widget.participantLabel}',
                         style: theme.textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
@@ -350,8 +355,8 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
                   children: [
                     Row(
                       children: [
-                        Icon(
-                          Icons.flash_on_rounded,
+                        AppIcon(
+                          'bolt',
                           size: 18,
                           color: walletColor,
                         ),
@@ -380,7 +385,7 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
                         ),
                         suffixIcon: IconButton(
                           tooltip: 'Copiar número',
-                          icon: const Icon(Icons.copy_rounded, size: 18),
+                          icon: const AppIcon('copy', size: 18),
                           onPressed: () {
                             final phone = _phoneCtrl.text.trim();
                             if (phone.isNotEmpty) {
@@ -399,7 +404,7 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
                               widget.shareAmount.toStringAsFixed(2),
                               'Monto',
                             ),
-                            icon: const Icon(Icons.content_copy_rounded, size: 16),
+                            icon: const AppIcon('copy', size: 16),
                             label: Text(
                               'Copiar ${widget.shareAmount.toStringAsFixed(2)}',
                             ),
@@ -413,7 +418,7 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
                               backgroundColor: walletColor,
                               foregroundColor: Colors.white,
                             ),
-                            icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                            icon: const AppIcon('squareArrowRightUp', size: 16),
                             label: Text('Abrir ${isYape ? 'Yape' : 'Plin'}'),
                           ),
                         ),
@@ -434,7 +439,7 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.document_scanner_outlined, size: 18),
+                  : const AppIcon('scan', size: 18),
               label: Text(
                 _scanningVoucher
                     ? 'Verificando captura con OCR...'
@@ -500,7 +505,7 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
                         color: Colors.white,
                       ),
                     )
-                  : const Icon(Icons.check_circle_outline_rounded, size: 20),
+                  : const AppIcon('checkCircle', size: 20),
               label: const Text(
                 'Guardar pago',
                 style: TextStyle(fontWeight: FontWeight.bold),
@@ -533,7 +538,7 @@ class _VoucherOcrStatusCard extends StatelessWidget {
       return _BannerBox(
         color: scheme.errorContainer.withValues(alpha: 0.65),
         iconColor: scheme.error,
-        icon: Icons.error_outline_rounded,
+        icon: 'alertCircle',
         title: 'No se pudo leer la captura',
         subtitle: result.error ?? 'Puedes ingresar el código manualmente.',
       );
@@ -543,7 +548,7 @@ class _VoucherOcrStatusCard extends StatelessWidget {
       return _BannerBox(
         color: scheme.errorContainer.withValues(alpha: 0.75),
         iconColor: scheme.error,
-        icon: Icons.gpp_bad_outlined,
+        icon: 'shieldX',
         title: 'Comprobante duplicado detectado',
         subtitle: result.duplicateReason ??
             'Esta captura o código de operación ya fue registrado antes.',
@@ -555,7 +560,7 @@ class _VoucherOcrStatusCard extends StatelessWidget {
       return _BannerBox(
         color: Colors.amber.withValues(alpha: 0.18),
         iconColor: Colors.amber.shade900,
-        icon: Icons.warning_amber_rounded,
+        icon: 'alertTriangle',
         title: 'Monto diferente al esperado',
         subtitle:
             'OCR leyó ${formatMoney(result.amount!, currency)} (${result.wallet}), '
@@ -568,7 +573,7 @@ class _VoucherOcrStatusCard extends StatelessWidget {
       return _BannerBox(
         color: Colors.green.withValues(alpha: 0.14),
         iconColor: Colors.green.shade800,
-        icon: Icons.verified_rounded,
+        icon: 'verified',
         title: 'Verificado por OCR · ${result.wallet}',
         subtitle: [
           if (result.amount != null) formatMoney(result.amount!, currency),
@@ -581,7 +586,7 @@ class _VoucherOcrStatusCard extends StatelessWidget {
     return _BannerBox(
       color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
       iconColor: scheme.onSurfaceVariant,
-      icon: Icons.info_outline_rounded,
+      icon: 'infoCircle',
       title: 'Captura leída parcialmente',
       subtitle:
           'No se encontró código de operación claro. Verifica los datos antes de guardar.',
@@ -600,7 +605,7 @@ class _BannerBox extends StatelessWidget {
 
   final Color color;
   final Color iconColor;
-  final IconData icon;
+  final String icon;
   final String title;
   final String subtitle;
 
@@ -616,7 +621,7 @@ class _BannerBox extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: iconColor, size: 20),
+          AppIcon(icon, color: iconColor, size: 20),
           const SizedBox(width: 10),
           Expanded(
             child: Column(

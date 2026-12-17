@@ -48,6 +48,7 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
         }
 
         final currency = settings.currency;
+        final currentUsername = splitProvider.currentUsername;
         final shares = _view == 'shares'
             ? HamiltonSplitter.calculateSessionShares(session)
             : const <String, ParticipantShare>{};
@@ -68,6 +69,7 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                   session,
                   HamiltonSplitter.calculateSessionShares(session),
                   currency,
+                  currentUsername,
                 ),
               ),
               if (!session.isConfirmed)
@@ -115,6 +117,7 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
               if (_view == 'items') ...[
                 _ParticipantsBar(
                   session: session,
+                  currentUsername: currentUsername,
                   onAddFriend: session.isConfirmed
                       ? null
                       : () => _showAddParticipantDialog(context, session.id),
@@ -179,6 +182,7 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                         session: session,
                         item: item,
                         currency: currency,
+                        currentUsername: currentUsername,
                         onToggleParticipant: (participantId) =>
                             splitProvider.toggleParticipantOnItem(
                           sessionId: session.id,
@@ -205,6 +209,7 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                   session: session,
                   result: HamiltonSplitter.simplifyGroupDebts(session),
                   currency: currency,
+                  currentUsername: currentUsername,
                   onPayTransfer: (fromParticipant, amount) => _showPaymentDialog(
                     context,
                     session,
@@ -220,6 +225,7 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                     child: _ParticipantShareCard(
                       session: session,
                       participant: participant,
+                      currentUsername: currentUsername,
                       share: shares[participant.id] ??
                           ParticipantShare(
                             participantId: participant.id,
@@ -328,6 +334,7 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
     SplitSession session,
     Map<String, ParticipantShare> shares,
     String currency,
+    String? currentUsername,
   ) {
     final buffer = StringBuffer()
       ..writeln('🧾 *SplitVision · ${session.title}*')
@@ -342,7 +349,9 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
       final share = shares[p.id];
       final amount = formatMoney(share?.total ?? 0, currency);
       final status = p.isPaid ? '✅ Pagado (${p.paymentMethod})' : '⏳ Pendiente';
-      buffer.writeln('• *${p.name}*: $amount — $status');
+      buffer.writeln(
+        '• *${p.displayName(currentUsername)}*: $amount — $status',
+      );
     }
 
     buffer
@@ -462,12 +471,12 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                         ButtonSegment(
                           value: true,
                           label: Text('Buscar'),
-                          icon: Icon(Icons.person_search_rounded, size: 16),
+                          icon: AppIcon('userSearch', size: 16),
                         ),
                         ButtonSegment(
                           value: false,
                           label: Text('Solo local'),
-                          icon: Icon(Icons.person_outline_rounded, size: 16),
+                          icon: AppIcon('user', size: 16),
                         ),
                       ],
                       selected: {inviteOnline},
@@ -515,10 +524,8 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                       hintText: inviteOnline
                           ? 'Ej. Angel, 979234369 o DNI'
                           : 'Ej. Camila, Diego...',
-                      prefixIcon: Icon(
-                        inviteOnline
-                            ? Icons.search_rounded
-                            : Icons.person_outline_rounded,
+                      prefixIcon: AppIcon(
+                        inviteOnline ? 'search' : 'user',
                         size: 20,
                       ),
                       border: const OutlineInputBorder(),
@@ -714,10 +721,13 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
     double shareAmount,
     String currency,
   ) {
+    final currentUsername =
+        context.read<SplitVisionProvider>().currentUsername;
     return showSmartPaymentSheet(
       context: context,
       session: session,
       participant: participant,
+      participantLabel: participant.displayName(currentUsername),
       shareAmount: shareAmount,
       currency: currency,
     );
@@ -946,10 +956,12 @@ class _SessionHeaderCard extends StatelessWidget {
 class _ParticipantsBar extends StatelessWidget {
   const _ParticipantsBar({
     required this.session,
+    required this.currentUsername,
     this.onAddFriend,
   });
 
   final SplitSession session;
+  final String? currentUsername;
   final VoidCallback? onAddFriend;
 
   @override
@@ -965,7 +977,9 @@ class _ParticipantsBar extends StatelessWidget {
                 avatar: CircleAvatar(
                   backgroundColor: Color(p.colorValue),
                   child: Text(
-                    p.name.substring(0, 1).toUpperCase(),
+                    p.cleanName.isEmpty
+                        ? '?'
+                        : p.cleanName.substring(0, 1).toUpperCase(),
                     style: const TextStyle(
                       fontSize: 11,
                       color: Colors.white,
@@ -973,7 +987,7 @@ class _ParticipantsBar extends StatelessWidget {
                     ),
                   ),
                 ),
-                label: Text(p.name),
+                label: Text(p.displayName(currentUsername)),
               ),
             ),
           if (onAddFriend != null)
@@ -1009,7 +1023,7 @@ class _GroupInviteCodeStrip extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.key_rounded, size: 16, color: scheme.primary),
+          AppIcon('key', size: 16, color: scheme.primary),
           const SizedBox(width: 8),
           Expanded(
             child: InkWell(
@@ -1055,7 +1069,7 @@ class _GroupInviteCodeStrip extends StatelessWidget {
               visualDensity: VisualDensity.compact,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             ),
-            icon: const Icon(Icons.share_rounded, size: 15),
+            icon: const AppIcon('share', size: 15),
             label: const Text('Compartir'),
           ),
         ],
@@ -1069,6 +1083,7 @@ class _ItemAssignmentCard extends StatelessWidget {
     required this.session,
     required this.item,
     required this.currency,
+    required this.currentUsername,
     required this.onToggleParticipant,
     this.onChangePayer,
     this.onDelete,
@@ -1077,6 +1092,7 @@ class _ItemAssignmentCard extends StatelessWidget {
   final SplitSession session;
   final SplitItem item;
   final String currency;
+  final String? currentUsername;
   final ValueChanged<String> onToggleParticipant;
   final ValueChanged<String>? onChangePayer;
   final VoidCallback? onDelete;
@@ -1148,15 +1164,15 @@ class _ItemAssignmentCard extends StatelessWidget {
                         value: p.id,
                         child: Row(
                           children: [
-                            Icon(
+                            AppIcon(
                               p.id == currentPayer.id
-                                  ? Icons.radio_button_checked_rounded
-                                  : Icons.radio_button_off_rounded,
+                                  ? 'checkCircle'
+                                  : 'record',
                               size: 16,
                               color: scheme.primary,
                             ),
                             const SizedBox(width: 8),
-                            Text(p.name),
+                            Text(p.displayName(currentUsername)),
                           ],
                         ),
                       ),
@@ -1174,14 +1190,14 @@ class _ItemAssignmentCard extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        Icons.payments_outlined,
+                      AppIcon(
+                        'moneyBill',
                         size: 14,
                         color: scheme.onSecondaryContainer,
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        'Pagó: ${currentPayer.name}',
+                        'Pagó: ${currentPayer.displayName(currentUsername)}',
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
                               fontWeight: FontWeight.w600,
                               color: scheme.onSecondaryContainer,
@@ -1189,8 +1205,8 @@ class _ItemAssignmentCard extends StatelessWidget {
                       ),
                       if (onChangePayer != null) ...[
                         const SizedBox(width: 2),
-                        Icon(
-                          Icons.arrow_drop_down_rounded,
+                        AppIcon(
+                          'arrowDown',
                           size: 16,
                           color: scheme.onSecondaryContainer,
                         ),
@@ -1208,7 +1224,7 @@ class _ItemAssignmentCard extends StatelessWidget {
                 final isAssigned = item.assignedParticipantIds.contains(p.id);
                 return FilterChip(
                   selected: isAssigned,
-                  label: Text(p.name),
+                  label: Text(p.displayName(currentUsername)),
                   onSelected: session.isConfirmed
                       ? null
                       : (_) => onToggleParticipant(p.id),
@@ -1227,12 +1243,14 @@ class _SimplifiedDebtsCard extends StatelessWidget {
     required this.session,
     required this.result,
     required this.currency,
+    required this.currentUsername,
     required this.onPayTransfer,
   });
 
   final SplitSession session;
   final DebtSimplificationResult result;
   final String currency;
+  final String? currentUsername;
   final void Function(SplitParticipant from, double amount) onPayTransfer;
 
   SplitParticipant? _findParticipant(String id) {
@@ -1261,7 +1279,7 @@ class _SimplifiedDebtsCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.auto_graph_rounded, size: 20, color: scheme.primary),
+              AppIcon('chartLine', size: 20, color: scheme.primary),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1334,18 +1352,18 @@ class _SimplifiedDebtsCard extends StatelessWidget {
                             runSpacing: 2,
                             children: [
                               Text(
-                                from.name,
+                                from.displayName(currentUsername),
                                 style: theme.textTheme.bodyMedium?.copyWith(
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
-                              Icon(
-                                Icons.arrow_forward_rounded,
+                              AppIcon(
+                                'arrowRight',
                                 size: 15,
                                 color: scheme.primary,
                               ),
                               Text(
-                                to.name,
+                                to.displayName(currentUsername),
                                 style: theme.textTheme.bodyMedium?.copyWith(
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -1390,6 +1408,7 @@ class _ParticipantShareCard extends StatelessWidget {
   const _ParticipantShareCard({
     required this.session,
     required this.participant,
+    required this.currentUsername,
     required this.share,
     required this.currency,
     required this.onRegisterPayment,
@@ -1398,6 +1417,7 @@ class _ParticipantShareCard extends StatelessWidget {
 
   final SplitSession session;
   final SplitParticipant participant;
+  final String? currentUsername;
   final ParticipantShare share;
   final String currency;
   final VoidCallback onRegisterPayment;
@@ -1420,7 +1440,9 @@ class _ParticipantShareCard extends StatelessWidget {
                   backgroundColor:
                       Color(participant.colorValue).withValues(alpha: 0.2),
                   child: Text(
-                    participant.name.substring(0, 1).toUpperCase(),
+                    participant.cleanName.isEmpty
+                        ? '?'
+                        : participant.cleanName.substring(0, 1).toUpperCase(),
                     style: TextStyle(
                       color: Color(participant.colorValue),
                       fontWeight: FontWeight.bold,
@@ -1433,7 +1455,7 @@ class _ParticipantShareCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        participant.name,
+                        participant.displayName(currentUsername),
                         style:
                             Theme.of(context).textTheme.titleMedium?.copyWith(
                                   fontWeight: FontWeight.bold,

@@ -340,7 +340,7 @@ class _SplitAuthScreenState extends State<SplitAuthScreen> {
                             labelText: 'DNI',
                             hintText: '8 dígitos',
                             counterText: '',
-                            prefixIcon: const Icon(Icons.badge_outlined),
+                            prefixIcon: const AppIcon('personalcard', size: 20),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),
                             ),
@@ -362,7 +362,7 @@ class _SplitAuthScreenState extends State<SplitAuthScreen> {
                             decoration: InputDecoration(
                               labelText: 'Número de teléfono',
                               hintText: 'Ej. 987654321',
-                              prefixIcon: const Icon(Icons.phone_outlined),
+                              prefixIcon: const AppIcon('phone', size: 20),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(14),
                               ),
@@ -377,7 +377,7 @@ class _SplitAuthScreenState extends State<SplitAuthScreen> {
                               labelText: 'Nombre o usuario',
                               hintText: 'Ej. gonzalo',
                               prefixIcon:
-                                  const Icon(Icons.person_outline_rounded),
+                                  const AppIcon('user', size: 20),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(14),
                               ),
@@ -396,15 +396,14 @@ class _SplitAuthScreenState extends State<SplitAuthScreen> {
                             hintText: _isRegister
                                 ? 'Mínimo 6 caracteres'
                                 : 'Tu contraseña',
-                            prefixIcon: const Icon(Icons.lock_outline_rounded),
+                            prefixIcon: const AppIcon('lock', size: 20),
                             suffixIcon: IconButton(
                               onPressed: () => setState(
                                 () => _obscurePassword = !_obscurePassword,
                               ),
-                              icon: Icon(
-                                _obscurePassword
-                                    ? Icons.visibility_outlined
-                                    : Icons.visibility_off_outlined,
+                              icon: AppIcon(
+                                _obscurePassword ? 'eye' : 'eyeOff',
+                                size: 20,
                               ),
                             ),
                             border: OutlineInputBorder(
@@ -427,8 +426,8 @@ class _SplitAuthScreenState extends State<SplitAuthScreen> {
                             ),
                             child: Row(
                               children: [
-                                Icon(
-                                  Icons.error_outline_rounded,
+                                AppIcon(
+                                  'alertCircle',
                                   size: 18,
                                   color: scheme.error,
                                 ),
@@ -483,10 +482,8 @@ class _SplitAuthScreenState extends State<SplitAuthScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(
-                        provider.serverConnected
-                            ? Icons.cloud_done_outlined
-                            : Icons.cloud_outlined,
+                      AppIcon(
+                        provider.serverConnected ? 'cloudCheck' : 'cloud',
                         size: 16,
                         color: provider.serverConnected
                             ? Colors.green.shade700

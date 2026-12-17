@@ -7,17 +7,28 @@ import '../db/split_vision_db.dart';
 import '../models/split_models.dart';
 import '../services/split_api_client.dart';
 
+bool _sameParticipants(
+  List<SplitParticipant> a,
+  List<SplitParticipant> b,
+) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i].id != b[i].id ||
+        a[i].name != b[i].name ||
+        a[i].colorValue != b[i].colorValue ||
+        a[i].isHost != b[i].isHost ||
+        a[i].isPaid != b[i].isPaid ||
+        a[i].paymentMethod != b[i].paymentMethod ||
+        a[i].voucherRef != b[i].voucherRef ||
+        a[i].recordedInMiGasto != b[i].recordedInMiGasto) {
+      return false;
+    }
+  }
+  return true;
+}
+
 class SplitVisionProvider extends ChangeNotifier {
-  static const List<int> participantPalette = [
-    0xFF2E7D32,
-    0xFF64B5F6,
-    0xFFBA68C8,
-    0xFFFFB74D,
-    0xFFE57373,
-    0xFF4DB6AC,
-    0xFFF06292,
-    0xFF7986CB,
-  ];
+  static const List<int> participantPalette = kParticipantPalette;
 
   static const _serverUrlKey = 'server_base_url';
   static const _authSessionKey = 'auth_session_json';
@@ -191,39 +202,33 @@ class SplitVisionProvider extends ChangeNotifier {
         if (idx < 0) {
           SplitSession session;
           if (remote != null) {
-            final mergedParticipants =
-                List<SplitParticipant>.from(remote.participants);
-            final existingNames = mergedParticipants
-                .map((p) => p.name.replaceAll(' (Yo)', '').toLowerCase())
-                .toSet();
-            for (final name in ev.participants) {
-              if (!existingNames.contains(name.toLowerCase())) {
-                mergedParticipants.add(
-                  SplitParticipant(
-                    id: const Uuid().v4(),
-                    name: name,
-                    colorValue: participantPalette[
-                        mergedParticipants.length % participantPalette.length],
-                  ),
-                );
-              }
-            }
+            final mergedParticipants = mergeSessionParticipants(
+              base: remote.participants,
+              extraNames: ev.participants,
+              currentUsername: auth.username,
+              newId: () => const Uuid().v4(),
+            );
             session = remote.copyWith(
               title: ev.name.isNotEmpty ? ev.name : remote.title,
               participants: mergedParticipants,
             );
           } else {
             final participants = <SplitParticipant>[];
+            final seen = <String>{};
             final names =
                 ev.participants.isEmpty ? [auth.username] : ev.participants;
             for (var i = 0; i < names.length; i++) {
-              final name = names[i];
-              final isMe = name.toLowerCase() == auth.username.toLowerCase();
+              final clean = cleanParticipantName(names[i]);
+              if (clean.isEmpty) continue;
+              final key = clean.toLowerCase();
+              if (!seen.add(key)) continue;
+              final isMe = key == auth.username.toLowerCase();
               participants.add(
                 SplitParticipant(
                   id: isMe ? 'p_host' : 'p_${ev.id}_$i',
-                  name: isMe ? '${auth.username} (Yo)' : name,
-                  colorValue: participantPalette[i % participantPalette.length],
+                  name: clean,
+                  colorValue: participantPalette[
+                      participants.length % participantPalette.length],
                   isHost: isMe,
                 ),
               );
@@ -235,7 +240,11 @@ class SplitVisionProvider extends ChangeNotifier {
               createdAt: ev.createdAt,
               state: SplitReceiptState.extraido,
               tipPercent: 0.0,
-              participants: participants,
+              participants: mergeSessionParticipants(
+                base: participants,
+                currentUsername: auth.username,
+                newId: () => const Uuid().v4(),
+              ),
               items: const [],
             );
           }
@@ -246,34 +255,33 @@ class SplitVisionProvider extends ChangeNotifier {
           var current = updatedList[idx];
           var localModified = false;
 
-          if (remote != null &&
-              (current.items.isEmpty && remote.items.isNotEmpty ||
-                  remote.items.length > current.items.length)) {
+          final adoptRemoteItems = remote != null &&
+              ((current.items.isEmpty && remote.items.isNotEmpty) ||
+                  remote.items.length > current.items.length);
+
+          if (adoptRemoteItems) {
+            final mergedParticipants = mergeSessionParticipants(
+              base: remote.participants,
+              extraParticipants: current.participants,
+              extraNames: ev.participants,
+              currentUsername: auth.username,
+              newId: () => const Uuid().v4(),
+            );
             current = remote.copyWith(
               title: ev.name.isNotEmpty ? ev.name : remote.title,
+              participants: mergedParticipants,
             );
             localModified = true;
-          }
-
-          if (ev.participants.isNotEmpty) {
-            final existingNames = current.participants
-                .map((p) => p.name.replaceAll(' (Yo)', '').toLowerCase())
-                .toSet();
-            final merged = List<SplitParticipant>.from(current.participants);
-            for (final name in ev.participants) {
-              if (!existingNames.contains(name.toLowerCase())) {
-                merged.add(
-                  SplitParticipant(
-                    id: const Uuid().v4(),
-                    name: name,
-                    colorValue: participantPalette[
-                        merged.length % participantPalette.length],
-                  ),
-                );
-              }
-            }
-            if (merged.length != current.participants.length) {
-              current = current.copyWith(participants: merged);
+          } else {
+            final mergedParticipants = mergeSessionParticipants(
+              base: current.participants,
+              extraParticipants: remote?.participants ?? const [],
+              extraNames: ev.participants,
+              currentUsername: auth.username,
+              newId: () => const Uuid().v4(),
+            );
+            if (!_sameParticipants(current.participants, mergedParticipants)) {
+              current = current.copyWith(participants: mergedParticipants);
               localModified = true;
             }
           }
@@ -460,7 +468,7 @@ class SplitVisionProvider extends ChangeNotifier {
     }
 
     final hostName = _authSession != null
-        ? '${_authSession!.username} (Yo)'
+        ? cleanParticipantName(_authSession!.username)
         : 'Yo';
     final participants = <SplitParticipant>[
       SplitParticipant(
@@ -690,11 +698,13 @@ class SplitVisionProvider extends ChangeNotifier {
     final session = byId(sessionId);
     if (session == null || session.isConfirmed) return;
 
+    final clean = cleanParticipantName(name);
+    if (clean.isEmpty) return;
     final color = participantPalette[
         session.participants.length % participantPalette.length];
     final newParticipant = SplitParticipant(
       id: const Uuid().v4(),
-      name: name.trim(),
+      name: clean,
       colorValue: color,
     );
 

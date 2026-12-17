@@ -207,7 +207,7 @@ class _OcrReviewScreenState extends State<OcrReviewScreen> {
                   padding: const EdgeInsets.all(12),
                   child: IconButton.filledTonal(
                     onPressed: () => Navigator.of(ctx).pop(),
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const AppIcon('x'),
                   ),
                 ),
               ),
@@ -288,7 +288,7 @@ class _OcrReviewScreenState extends State<OcrReviewScreen> {
           if (hasReceiptImage)
             IconButton(
               tooltip: 'Ver boleta completa',
-              icon: const Icon(Icons.zoom_in_rounded),
+              icon: const AppIcon('searchZoomIn'),
               onPressed: _openFullReceiptPreview,
             ),
         ],
@@ -324,10 +324,10 @@ class _OcrReviewScreenState extends State<OcrReviewScreen> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
+                      AppIcon(
                         widget.ocrWarning != null
-                            ? Icons.info_outline_rounded
-                            : Icons.auto_awesome_rounded,
+                            ? 'infoCircle'
+                            : 'sparkles',
                         size: 20,
                         color: widget.ocrWarning != null
                             ? scheme.error
@@ -356,7 +356,7 @@ class _OcrReviewScreenState extends State<OcrReviewScreen> {
                   decoration: InputDecoration(
                     labelText: 'Lugar o comercio (opcional)',
                     hintText: 'Ej. Supermercado, Cine, Café...',
-                    prefixIcon: const Icon(Icons.storefront_outlined, size: 20),
+                    prefixIcon: const AppIcon('store', size: 20),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
@@ -377,7 +377,7 @@ class _OcrReviewScreenState extends State<OcrReviewScreen> {
                     ),
                     TextButton.icon(
                       onPressed: _addEmptyItem,
-                      icon: const Icon(Icons.add_rounded, size: 18),
+                      icon: const AppIcon('add', size: 18),
                       label: const Text('Añadir ítem'),
                     ),
                   ],
@@ -395,8 +395,8 @@ class _OcrReviewScreenState extends State<OcrReviewScreen> {
                       padding: const EdgeInsets.all(24),
                       child: Column(
                         children: [
-                          Icon(
-                            Icons.receipt_long_rounded,
+                          AppIcon(
+                            'receipt',
                             size: 36,
                             color: scheme.primary,
                           ),
@@ -440,7 +440,7 @@ class _OcrReviewScreenState extends State<OcrReviewScreen> {
                 const SizedBox(height: 6),
                 OutlinedButton.icon(
                   onPressed: _addEmptyItem,
-                  icon: const Icon(Icons.add_rounded, size: 18),
+                  icon: const AppIcon('add', size: 18),
                   label: const Text('Añadir ítem faltante'),
                   style: OutlinedButton.styleFrom(
                     shape: RoundedRectangleBorder(
@@ -497,7 +497,7 @@ class _OcrReviewScreenState extends State<OcrReviewScreen> {
                     const SizedBox(width: 12),
                     FilledButton.icon(
                       onPressed: _validCount > 0 ? _confirmAndReturn : null,
-                      icon: const Icon(Icons.check_rounded, size: 18),
+                      icon: const AppIcon('check', size: 18),
                       label: Text(
                         'Confirmar (${_validCount > 0 ? _validCount : 0})',
                       ),
@@ -552,8 +552,8 @@ class _ReceiptPreviewCard extends StatelessWidget {
               file,
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) => Center(
-                child: Icon(
-                  Icons.receipt_long_rounded,
+                child: AppIcon(
+                  'receipt',
                   size: 36,
                   color: scheme.onSurfaceVariant,
                 ),
@@ -579,8 +579,8 @@ class _ReceiptPreviewCard extends StatelessWidget {
               bottom: 10,
               child: Row(
                 children: [
-                  const Icon(
-                    Icons.zoom_in_rounded,
+                  const AppIcon(
+                    'searchZoomIn',
                     color: Colors.white,
                     size: 18,
                   ),
@@ -683,8 +683,8 @@ class _EditableOcrItemCard extends StatelessWidget {
               IconButton(
                 tooltip: 'Eliminar ítem',
                 onPressed: onDelete,
-                icon: Icon(
-                  Icons.delete_outline_rounded,
+                icon: AppIcon(
+                  'trash',
                   size: 20,
                   color: scheme.error,
                 ),
@@ -706,7 +706,7 @@ class _EditableOcrItemCard extends StatelessWidget {
                   children: [
                     IconButton(
                       onPressed: draft.quantity > 1 ? onDecrement : null,
-                      icon: const Icon(Icons.remove_rounded, size: 16),
+                      icon: const AppIcon('minus', size: 16),
                       visualDensity: VisualDensity.compact,
                       constraints: const BoxConstraints(
                         minWidth: 32,
@@ -724,7 +724,7 @@ class _EditableOcrItemCard extends StatelessWidget {
                     ),
                     IconButton(
                       onPressed: onIncrement,
-                      icon: const Icon(Icons.add_rounded, size: 16),
+                      icon: const AppIcon('add', size: 16),
                       visualDensity: VisualDensity.compact,
                       constraints: const BoxConstraints(
                         minWidth: 32,

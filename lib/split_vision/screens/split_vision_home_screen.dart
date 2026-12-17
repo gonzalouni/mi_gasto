@@ -49,7 +49,7 @@ class SplitVisionHomeScreen extends StatelessWidget {
             actions: [
               IconButton(
                 tooltip: 'Unirme con código',
-                icon: const Icon(Icons.group_add_rounded),
+                icon: const AppIcon('userAdd'),
                 onPressed: () => _showJoinByCodeDialog(context),
               ),
               IconButton(
@@ -60,7 +60,7 @@ class SplitVisionHomeScreen extends StatelessWidget {
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.refresh_rounded),
+                    : const AppIcon('refresh'),
                 onPressed: splitProvider.loadingCloud
                     ? null
                     : () => splitProvider.refreshCloudGroups(),
@@ -72,7 +72,7 @@ class SplitVisionHomeScreen extends StatelessWidget {
               ),
               IconButton(
                 tooltip: 'Cerrar sesión',
-                icon: const Icon(Icons.logout_rounded),
+                icon: const AppIcon('logout'),
                 onPressed: () async {
                   await splitProvider.logout();
                   if (!context.mounted) return;
@@ -447,8 +447,8 @@ class _PendingInvitationsSection extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(
-                Icons.mail_outline_rounded,
+              AppIcon(
+                'envelope',
                 size: 18,
                 color: scheme.secondary,
               ),

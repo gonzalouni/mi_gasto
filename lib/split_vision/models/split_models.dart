@@ -105,6 +105,99 @@ class SplitPaymentRule {
       table[method] ?? table['EFECTIVO']!;
 }
 
+const List<int> kParticipantPalette = [
+  0xFF2E7D32,
+  0xFF64B5F6,
+  0xFFBA68C8,
+  0xFFFFB74D,
+  0xFFE57373,
+  0xFF4DB6AC,
+  0xFFF06292,
+  0xFF7986CB,
+];
+
+/// Quita la etiqueta "(Yo)" que versiones anteriores guardaban dentro del
+/// nombre del participante.
+String cleanParticipantName(String raw) {
+  final cleaned = raw
+      .replaceAll(RegExp(r'\s*\(yo\)\s*$', caseSensitive: false), '')
+      .trim();
+  return cleaned.isEmpty ? raw.trim() : cleaned;
+}
+
+/// Nombre visible según el usuario autenticado actual.
+String participantDisplayName(String rawName, String? currentUsername) {
+  final clean = cleanParticipantName(rawName);
+  final user = cleanParticipantName(currentUsername ?? '').trim();
+  if (user.isNotEmpty && clean.toLowerCase() == user.toLowerCase()) {
+    return '$clean (Yo)';
+  }
+  return clean;
+}
+
+/// Fusiona participantes sin duplicar por nombre (sin distinguir mayúsculas)
+/// ni perder los IDs locales existentes. Garantiza que el usuario autenticado
+/// aparezca siempre como participante.
+List<SplitParticipant> mergeSessionParticipants({
+  required List<SplitParticipant> base,
+  List<SplitParticipant> extraParticipants = const [],
+  List<String> extraNames = const [],
+  String? currentUsername,
+  String Function()? newId,
+}) {
+  final result = <SplitParticipant>[];
+  final seen = <String>{};
+
+  void addParticipant(SplitParticipant participant) {
+    final clean = cleanParticipantName(participant.name);
+    if (clean.isEmpty) return;
+    final key = clean.toLowerCase();
+    if (!seen.add(key)) return;
+    result.add(clean == participant.name
+        ? participant
+        : participant.copyWith(name: clean));
+  }
+
+  for (final participant in base) {
+    addParticipant(participant);
+  }
+  for (final participant in extraParticipants) {
+    addParticipant(participant);
+  }
+
+  String idFor(String name) {
+    if (newId != null) return newId();
+    final slug = name
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    return 'p_${slug.isEmpty ? 'member' : slug}_${result.length}';
+  }
+
+  void addName(String rawName) {
+    final clean = cleanParticipantName(rawName);
+    if (clean.isEmpty) return;
+    final key = clean.toLowerCase();
+    if (!seen.add(key)) return;
+    result.add(
+      SplitParticipant(
+        id: idFor(clean),
+        name: clean,
+        colorValue: kParticipantPalette[result.length % kParticipantPalette.length],
+      ),
+    );
+  }
+
+  for (final name in extraNames) {
+    addName(name);
+  }
+  final username = cleanParticipantName(currentUsername ?? '').trim();
+  if (username.isNotEmpty) {
+    addName(username);
+  }
+  return result;
+}
+
 class SplitParticipant {
   const SplitParticipant({
     required this.id,
@@ -125,6 +218,11 @@ class SplitParticipant {
   final String paymentMethod;
   final String voucherRef;
   final bool recordedInMiGasto;
+
+  String get cleanName => cleanParticipantName(name);
+
+  String displayName(String? currentUsername) =>
+      participantDisplayName(name, currentUsername);
 
   SplitParticipant copyWith({
     String? id,
@@ -150,7 +248,7 @@ class SplitParticipant {
 
   Map<String, dynamic> toMap() => {
         'id': id,
-        'name': name,
+        'name': cleanName,
         'colorValue': colorValue,
         'isHost': isHost,
         'isPaid': isPaid,
@@ -161,7 +259,7 @@ class SplitParticipant {
 
   factory SplitParticipant.fromMap(Map<String, dynamic> map) => SplitParticipant(
         id: map['id'] as String,
-        name: map['name'] as String,
+        name: cleanParticipantName(map['name'] as String? ?? ''),
         colorValue: map['colorValue'] as int? ?? 0xFF2E7D32,
         isHost: map['isHost'] as bool? ?? false,
         isPaid: map['isPaid'] as bool? ?? false,

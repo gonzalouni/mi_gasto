@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -247,6 +249,75 @@ class ReportsScreen extends StatelessWidget {
   }
 }
 
+class _ChartAxis {
+  const _ChartAxis({required this.maxY, required this.interval});
+
+  final double maxY;
+  final double interval;
+}
+
+/// Calcula un tope y un intervalo "redondos" para el eje Y, de modo que
+/// todas las marcas (incluida la del tope) sean múltiplos del intervalo y
+/// nunca se superpongan.
+_ChartAxis _buildChartAxis(double maxValue) {
+  if (maxValue <= 0) return const _ChartAxis(maxY: 1, interval: 0.5);
+  final target = maxValue * 1.1;
+  final roughInterval = target / 5;
+  final magnitude = math
+      .pow(10, (math.log(roughInterval) / math.ln10).floor())
+      .toDouble();
+  final normalized = roughInterval / magnitude;
+  final double niceNormalized;
+  if (normalized <= 1) {
+    niceNormalized = 1;
+  } else if (normalized <= 2) {
+    niceNormalized = 2;
+  } else if (normalized <= 2.5) {
+    niceNormalized = 2.5;
+  } else if (normalized <= 5) {
+    niceNormalized = 5;
+  } else {
+    niceNormalized = 10;
+  }
+  final interval = niceNormalized * magnitude;
+  final steps = (target / interval).ceil();
+  final maxY = (steps * interval * 1e6).round() / 1e6;
+  return _ChartAxis(maxY: maxY, interval: interval);
+}
+
+String _formatAxisLabel(double value, double interval) {
+  if (value == 0) return '0';
+  String trim(double v, int decimals) {
+    if (v == v.roundToDouble()) return v.toStringAsFixed(0);
+    return v
+        .toStringAsFixed(decimals)
+        .replaceFirst(RegExp(r'0+$'), '')
+        .replaceFirst(RegExp(r'\.$'), '');
+  }
+
+  final abs = value.abs();
+  if (abs >= 1000000) return '${trim(value / 1000000, 2)}M';
+  if (abs >= 10000) return '${trim(value / 1000, 2)}k';
+  if (value == value.roundToDouble()) return value.toStringAsFixed(0);
+  var decimals = 0;
+  var scaled = interval;
+  while ((scaled - scaled.roundToDouble()).abs() > 1e-9 && decimals < 4) {
+    scaled *= 10;
+    decimals++;
+  }
+  return trim(value, decimals);
+}
+
+SideTitles _leftAxisTitles(_ChartAxis axis) => SideTitles(
+      showTitles: true,
+      reservedSize: 48,
+      interval: axis.interval,
+      getTitlesWidget: (value, meta) => Text(
+        _formatAxisLabel(value, axis.interval),
+        style: const TextStyle(fontSize: 10),
+      ),
+    );
+
 class _MetricCard extends StatelessWidget {
   const _MetricCard({
     required this.icon,
@@ -386,18 +457,21 @@ class _TrendChart extends StatelessWidget {
   Widget build(BuildContext context) {
     final maxValue =
         data.fold<double>(0, (max, t) => t.total > max ? t.total : max);
+    final axis = _buildChartAxis(maxValue);
     return SizedBox(
       height: 200,
       child: LineChart(
         LineChartData(
           minY: 0,
-          maxY: maxValue <= 0 ? 1 : maxValue * 1.2,
-          gridData: FlGridData(show: true, drawVerticalLine: false),
+          maxY: axis.maxY,
+          gridData: FlGridData(
+            show: true,
+            drawVerticalLine: false,
+            horizontalInterval: axis.interval,
+          ),
           borderData: FlBorderData(show: false),
           titlesData: FlTitlesData(
-            leftTitles: AxisTitles(
-              sideTitles: SideTitles(showTitles: true, reservedSize: 44),
-            ),
+            leftTitles: AxisTitles(sideTitles: _leftAxisTitles(axis)),
             rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
             topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
             bottomTitles: AxisTitles(
@@ -457,11 +531,12 @@ class _CashFlowChart extends StatelessWidget {
     for (final item in [...income, ...expense]) {
       if (item.total > maxValue) maxValue = item.total;
     }
+    final axis = _buildChartAxis(maxValue);
     return SizedBox(
       height: 200,
       child: BarChart(
         BarChartData(
-          maxY: maxValue <= 0 ? 1 : maxValue * 1.2,
+          maxY: axis.maxY,
           alignment: BarChartAlignment.spaceAround,
           barGroups: [
             for (var i = 0; i < income.length; i++)
@@ -485,9 +560,7 @@ class _CashFlowChart extends StatelessWidget {
               ),
           ],
           titlesData: FlTitlesData(
-            leftTitles: AxisTitles(
-              sideTitles: SideTitles(showTitles: true, reservedSize: 44),
-            ),
+            leftTitles: AxisTitles(sideTitles: _leftAxisTitles(axis)),
             rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
             topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
             bottomTitles: AxisTitles(
@@ -514,7 +587,11 @@ class _CashFlowChart extends StatelessWidget {
               ),
             ),
           ),
-          gridData: FlGridData(show: true, drawVerticalLine: false),
+          gridData: FlGridData(
+            show: true,
+            drawVerticalLine: false,
+            horizontalInterval: axis.interval,
+          ),
           borderData: FlBorderData(show: false),
         ),
       ),
@@ -536,9 +613,10 @@ class _DailyBarChart extends StatelessWidget {
     ).day;
     final maxValue =
         byDay.values.fold<double>(0, (max, v) => v > max ? v : max);
+    final axis = _buildChartAxis(maxValue);
     return BarChart(
       BarChartData(
-        maxY: maxValue <= 0 ? 1 : (maxValue * 1.2).ceilToDouble(),
+        maxY: axis.maxY,
         alignment: BarChartAlignment.spaceAround,
         barGroups: [
           for (var day = 1; day <= daysInMonth; day++)
@@ -554,9 +632,7 @@ class _DailyBarChart extends StatelessWidget {
             ),
         ],
         titlesData: FlTitlesData(
-          leftTitles: AxisTitles(
-            sideTitles: SideTitles(showTitles: true, reservedSize: 44),
-          ),
+          leftTitles: AxisTitles(sideTitles: _leftAxisTitles(axis)),
           rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
           topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
           bottomTitles: AxisTitles(
@@ -580,7 +656,11 @@ class _DailyBarChart extends StatelessWidget {
             ),
           ),
         ),
-        gridData: FlGridData(show: true, drawVerticalLine: false),
+        gridData: FlGridData(
+          show: true,
+          drawVerticalLine: false,
+          horizontalInterval: axis.interval,
+        ),
         borderData: FlBorderData(show: false),
       ),
     );
