@@ -360,7 +360,7 @@ class _SplitAuthScreenState extends State<SplitAuthScreen> {
                               ),
                             ],
                             decoration: InputDecoration(
-                              labelText: 'Número de teléfono',
+                              labelText: 'Número de celular (para recibir Yape / Plin)',
                               hintText: 'Ej. 987654321',
                               prefixIcon: const AppIcon('phone', size: 20),
                               border: OutlineInputBorder(

@@ -108,11 +108,15 @@ class SplitAuthResult {
 class CloudParticipantInfo {
   const CloudParticipantInfo({
     required this.username,
+    this.id,
     this.phone,
+    this.hasQr = false,
   });
 
   final String username;
+  final String? id;
   final String? phone;
+  final bool hasQr;
 }
 
 class CloudEventSummary {
@@ -148,7 +152,9 @@ class CloudEventSummary {
             details.add(
               CloudParticipantInfo(
                 username: uname,
+                id: (p['id'] as String?)?.trim(),
                 phone: (p['phone'] as String?)?.trim(),
+                hasQr: p['hasQr'] == true,
               ),
             );
           }
@@ -169,7 +175,9 @@ class CloudEventSummary {
             details.add(
               CloudParticipantInfo(
                 username: uname,
+                id: (p['id'] as String?)?.trim(),
                 phone: (p['phone'] as String?)?.trim(),
+                hasQr: p['hasQr'] == true,
               ),
             );
           }
@@ -664,6 +672,131 @@ class SplitApiClient {
       return _extractErrorMessage(body, res.statusCode);
     } catch (_) {
       return 'No se pudo actualizar el teléfono en el servidor.';
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<({String? phone, bool hasQr})?> fetchMyProfile({
+    required String rawBaseUrl,
+    required SplitAuthSession auth,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty) return null;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final req = await client
+          .getUrl(Uri.parse('$baseUrl/api/auth/me'))
+          .timeout(_timeout);
+      _attachAuthHeaders(req, auth);
+      final res = await req.close().timeout(_timeout);
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+      final body = await res.transform(utf8.decoder).join();
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        return (
+          phone: (decoded['phone'] as String?)?.trim(),
+          hasQr: decoded['hasQr'] == true,
+        );
+      }
+      return null;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<String?> uploadMyQr({
+    required String rawBaseUrl,
+    required SplitAuthSession auth,
+    required List<int> bytes,
+    required String filename,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty) return 'Servidor no configurado.';
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final boundary = '----SplitVisionQr${DateTime.now().millisecondsSinceEpoch}';
+      final req = await client
+          .postUrl(Uri.parse('$baseUrl/api/auth/me/qr'))
+          .timeout(const Duration(seconds: 20));
+      _attachAuthHeaders(req, auth);
+      req.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'multipart/form-data; boundary=$boundary',
+      );
+      final lower = filename.toLowerCase();
+      final mime = lower.endsWith('.png')
+          ? 'image/png'
+          : lower.endsWith('.webp')
+              ? 'image/webp'
+              : 'image/jpeg';
+      final header = utf8.encode(
+        '--$boundary\r\n'
+        'Content-Disposition: form-data; name="image"; filename="$filename"\r\n'
+        'Content-Type: $mime\r\n\r\n',
+      );
+      final footer = utf8.encode('\r\n--$boundary--\r\n');
+      req.add(header);
+      req.add(bytes);
+      req.add(footer);
+      final res = await req.close().timeout(const Duration(seconds: 20));
+      if (res.statusCode >= 200 && res.statusCode < 300) return null;
+      final body = await res.transform(utf8.decoder).join();
+      return _extractErrorMessage(body, res.statusCode);
+    } catch (_) {
+      return 'No se pudo subir tu QR de Yape.';
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<String?> deleteMyQr({
+    required String rawBaseUrl,
+    required SplitAuthSession auth,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty) return 'Servidor no configurado.';
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final req = await client
+          .deleteUrl(Uri.parse('$baseUrl/api/auth/me/qr'))
+          .timeout(_timeout);
+      _attachAuthHeaders(req, auth);
+      final res = await req.close().timeout(_timeout);
+      if (res.statusCode >= 200 && res.statusCode < 300) return null;
+      final body = await res.transform(utf8.decoder).join();
+      return _extractErrorMessage(body, res.statusCode);
+    } catch (_) {
+      return 'No se pudo eliminar tu QR.';
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<List<int>?> fetchUserQrBytes({
+    required String rawBaseUrl,
+    required SplitAuthSession auth,
+    required String userId,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty || userId.isEmpty) return null;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final req = await client
+          .getUrl(Uri.parse('$baseUrl/api/auth/users/$userId/qr'))
+          .timeout(_timeout);
+      _attachAuthHeaders(req, auth);
+      final res = await req.close().timeout(_timeout);
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+      final chunks = <int>[];
+      await for (final chunk in res) {
+        chunks.addAll(chunk);
+      }
+      return chunks.isEmpty ? null : chunks;
+    } catch (_) {
+      return null;
     } finally {
       client.close(force: true);
     }

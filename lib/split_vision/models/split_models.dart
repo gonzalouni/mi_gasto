@@ -92,13 +92,6 @@ class SplitPaymentRule {
       requiresEvidence: false,
       helperText: 'Pago presencial en efectivo (no exige voucher).',
     ),
-    'TARJETA': SplitPaymentRule(
-      method: 'TARJETA',
-      label: 'Tarjeta / POS',
-      icon: 'card',
-      requiresEvidence: false,
-      helperText: 'Cobro directo en POS del establecimiento.',
-    ),
   };
 
   static SplitPaymentRule of(String method) =>
@@ -156,13 +149,22 @@ List<SplitParticipant> mergeSessionParticipants({
       final existingIdx = result.indexWhere(
         (p) => cleanParticipantName(p.name).toLowerCase() == key,
       );
-      if (existingIdx >= 0 &&
-          (result[existingIdx].phone == null ||
-              result[existingIdx].phone!.isEmpty) &&
-          participant.phone != null &&
-          participant.phone!.isNotEmpty) {
-        result[existingIdx] =
-            result[existingIdx].copyWith(phone: participant.phone);
+      if (existingIdx >= 0) {
+        var updated = result[existingIdx];
+        if ((updated.phone == null || updated.phone!.isEmpty) &&
+            participant.phone != null &&
+            participant.phone!.isNotEmpty) {
+          updated = updated.copyWith(phone: participant.phone);
+        }
+        if ((updated.userId == null || updated.userId!.isEmpty) &&
+            participant.userId != null &&
+            participant.userId!.isNotEmpty) {
+          updated = updated.copyWith(userId: participant.userId);
+        }
+        if (!updated.hasQr && participant.hasQr) {
+          updated = updated.copyWith(hasQr: true);
+        }
+        result[existingIdx] = updated;
       }
       return;
     }
@@ -222,6 +224,8 @@ class SplitParticipant {
     this.voucherRef = '',
     this.recordedInMiGasto = false,
     this.phone,
+    this.userId,
+    this.hasQr = false,
   });
 
   final String id;
@@ -233,6 +237,8 @@ class SplitParticipant {
   final String voucherRef;
   final bool recordedInMiGasto;
   final String? phone;
+  final String? userId;
+  final bool hasQr;
 
   String get cleanName => cleanParticipantName(name);
 
@@ -249,6 +255,8 @@ class SplitParticipant {
     String? voucherRef,
     bool? recordedInMiGasto,
     String? phone,
+    String? userId,
+    bool? hasQr,
   }) {
     return SplitParticipant(
       id: id ?? this.id,
@@ -260,6 +268,8 @@ class SplitParticipant {
       voucherRef: voucherRef ?? this.voucherRef,
       recordedInMiGasto: recordedInMiGasto ?? this.recordedInMiGasto,
       phone: phone ?? this.phone,
+      userId: userId ?? this.userId,
+      hasQr: hasQr ?? this.hasQr,
     );
   }
 
@@ -273,6 +283,8 @@ class SplitParticipant {
         'voucherRef': voucherRef,
         'recordedInMiGasto': recordedInMiGasto,
         if (phone != null && phone!.isNotEmpty) 'phone': phone,
+        if (userId != null && userId!.isNotEmpty) 'userId': userId,
+        if (hasQr) 'hasQr': true,
       };
 
   factory SplitParticipant.fromMap(Map<String, dynamic> map) => SplitParticipant(
@@ -285,6 +297,8 @@ class SplitParticipant {
         voucherRef: map['voucherRef'] as String? ?? '',
         recordedInMiGasto: map['recordedInMiGasto'] as bool? ?? false,
         phone: map['phone'] as String?,
+        userId: map['userId'] as String?,
+        hasQr: map['hasQr'] as bool? ?? false,
       );
 }
 

@@ -75,15 +75,6 @@ class SplitVisionHomeScreen extends StatelessWidget {
                 icon: const AppIcon('settings'),
                 onPressed: () => _showServerConfigDialog(context),
               ),
-              IconButton(
-                tooltip: 'Cerrar sesión',
-                icon: const AppIcon('logout'),
-                onPressed: () async {
-                  await splitProvider.logout();
-                  if (!context.mounted) return;
-                  Navigator.of(context).popUntil((route) => route.isFirst);
-                },
-              ),
             ],
           ),
           body: RefreshIndicator(

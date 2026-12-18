@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -8,6 +10,7 @@ import '../providers/categories_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/transactions_provider.dart';
 import '../services/backup_service.dart';
+import '../split_vision/providers/split_vision_provider.dart';
 import '../widgets/app_icon.dart';
 import 'manage_categories_screen.dart';
 
@@ -17,9 +20,51 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
+    final split = context.watch<SplitVisionProvider>();
     return ListView(
       padding: const EdgeInsets.symmetric(vertical: 8),
       children: [
+        if (split.isAuthenticated) ...[
+          ListTile(
+            leading: const AppIcon('user'),
+            title: Text('@${split.currentUsername ?? ''}'),
+            subtitle: const Text('Cuenta conectada'),
+          ),
+          ListTile(
+            leading: const AppIcon('phone'),
+            title: const Text('Mi número para Yape / Plin'),
+            subtitle: Text(
+              split.walletPhone.isNotEmpty
+                  ? split.walletPhone
+                  : 'Sin configurar (tócalo para agregar)',
+            ),
+            onTap: () => _editWalletPhone(context, split),
+          ),
+          ListTile(
+            leading: const AppIcon('wallet'),
+            title: const Text('Mi QR de Yape'),
+            subtitle: Text(
+              split.hasMyQr
+                  ? 'QR guardado · Tus amigos abrirán Yape directo al pago'
+                  : 'Sube tu QR de Yape para recibir pagos en 1 toque',
+            ),
+            trailing: split.hasMyQr
+                ? IconButton(
+                    tooltip: 'Eliminar QR',
+                    icon: const AppIcon('delete'),
+                    onPressed: () => _deleteMyQr(context, split),
+                  )
+                : null,
+            onTap: () => _uploadMyQr(context, split),
+          ),
+          ListTile(
+            leading: const AppIcon('logout'),
+            title: const Text('Cerrar sesión'),
+            subtitle: const Text('Salir de tu cuenta en este teléfono'),
+            onTap: () => _confirmLogout(context, split),
+          ),
+          const Divider(),
+        ],
         ListTile(
           leading: const AppIcon('moneyChange'),
           title: const Text('Moneda'),
@@ -67,6 +112,101 @@ class SettingsScreen extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  Future<void> _editWalletPhone(
+      BuildContext context, SplitVisionProvider split) async {
+    final ctrl = TextEditingController(text: split.walletPhone);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Mi número Yape / Plin'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(
+            labelText: 'Número de celular',
+            hintText: '999 888 777',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    if (saved == true) {
+      await split.setWalletPhone(ctrl.text.trim());
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Número Yape / Plin actualizado.')),
+        );
+      }
+    }
+    ctrl.dispose();
+  }
+
+  Future<void> _uploadMyQr(
+      BuildContext context, SplitVisionProvider split) async {
+    final picked = await FilePicker.pickFiles(type: FileType.image);
+    if (picked.isEmpty) return;
+    final file = picked.first;
+    final bytes =
+        file.path != null ? await File(file.path!).readAsBytes() : null;
+    if (bytes == null || bytes.isEmpty) return;
+
+    final err = await split.uploadMyQr(bytes, file.name);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          err ?? 'QR de Yape guardado. Tus amigos podrán abrir Yape directo.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _deleteMyQr(
+      BuildContext context, SplitVisionProvider split) async {
+    final err = await split.deleteMyQr();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(err ?? 'QR eliminado.')),
+    );
+  }
+
+  Future<void> _confirmLogout(
+      BuildContext context, SplitVisionProvider split) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Cerrar sesión'),
+        content: const Text(
+          'Se cerrará tu sesión actual en MiGasto y SplitVision.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Cerrar sesión'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await split.logout();
+    if (!context.mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   Future<void> _pickCurrency(

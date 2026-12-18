@@ -47,6 +47,7 @@ class SplitVisionProvider extends ChangeNotifier {
   final Map<String, String> _eventJoinCodes = {};
   bool _loadingCloud = false;
   bool _initialized = false;
+  bool _hasMyQr = false;
   Future<void> _writeQueue = Future.value();
 
   List<SplitSession> get sessions => _sessions;
@@ -59,6 +60,7 @@ class SplitVisionProvider extends ChangeNotifier {
   SplitAuthSession? get authSession => _authSession;
   bool get isAuthenticated => _authSession != null;
   bool get isInitialized => _initialized;
+  bool get hasMyQr => _hasMyQr;
   String? get currentUsername => _authSession?.username;
   List<CloudEventSummary> get cloudEvents => _cloudEvents;
   List<CloudInvitation> get invitations => _invitations;
@@ -106,9 +108,74 @@ class SplitVisionProvider extends ChangeNotifier {
       _serverConnected = await SplitApiClient.instance.checkHealth(_serverUrl);
       notifyListeners();
       if (_serverConnected && _authSession != null) {
+        await _syncMyProfile();
         await refreshCloudGroups();
       }
     }
+  }
+
+  Future<void> _syncMyProfile() async {
+    final auth = _authSession;
+    if (auth == null || _serverUrl.trim().isEmpty) return;
+    final profile = await SplitApiClient.instance.fetchMyProfile(
+      rawBaseUrl: _serverUrl,
+      auth: auth,
+    );
+    if (profile == null) return;
+    _hasMyQr = profile.hasQr;
+    if (_walletPhone.isEmpty &&
+        profile.phone != null &&
+        profile.phone!.isNotEmpty) {
+      _walletPhone = profile.phone!;
+      await SplitVisionDb.instance.setConfig(_walletPhoneKey, _walletPhone);
+    }
+    notifyListeners();
+  }
+
+  Future<String?> uploadMyQr(List<int> bytes, String filename) async {
+    final auth = _authSession;
+    if (auth == null || _serverUrl.trim().isEmpty) {
+      return 'Debes iniciar sesión primero.';
+    }
+    final err = await SplitApiClient.instance.uploadMyQr(
+      rawBaseUrl: _serverUrl,
+      auth: auth,
+      bytes: bytes,
+      filename: filename,
+    );
+    if (err == null) {
+      _hasMyQr = true;
+      notifyListeners();
+    }
+    return err;
+  }
+
+  Future<String?> deleteMyQr() async {
+    final auth = _authSession;
+    if (auth == null || _serverUrl.trim().isEmpty) {
+      return 'Debes iniciar sesión primero.';
+    }
+    final err = await SplitApiClient.instance.deleteMyQr(
+      rawBaseUrl: _serverUrl,
+      auth: auth,
+    );
+    if (err == null) {
+      _hasMyQr = false;
+      notifyListeners();
+    }
+    return err;
+  }
+
+  Future<List<int>?> fetchUserQrBytes(String userId) {
+    final auth = _authSession;
+    if (auth == null || _serverUrl.trim().isEmpty) {
+      return Future.value(null);
+    }
+    return SplitApiClient.instance.fetchUserQrBytes(
+      rawBaseUrl: _serverUrl,
+      auth: auth,
+      userId: userId,
+    );
   }
 
   Future<String?> loginWithDni({
@@ -185,6 +252,7 @@ class SplitVisionProvider extends ChangeNotifier {
     _invitations = [];
     _eventJoinCodes.clear();
     _walletPhone = '';
+    _hasMyQr = false;
     await SplitVisionDb.instance.clearAllSessions();
     await SplitVisionDb.instance.setConfig(_authSessionKey, '');
     await SplitVisionDb.instance.setConfig(_walletPhoneKey, '');
@@ -251,6 +319,8 @@ class SplitVisionProvider extends ChangeNotifier {
                       participantPalette[entry.key % participantPalette.length],
                   isHost: isMe,
                   phone: info.phone,
+                  userId: info.id,
+                  hasQr: info.hasQr,
                 );
               },
             )

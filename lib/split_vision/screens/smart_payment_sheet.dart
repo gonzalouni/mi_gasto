@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -103,6 +106,41 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
     final phone = _phoneCtrl.text.trim();
     final isYape = _selectedMethod == 'YAPE';
     final appLabel = isYape ? 'Yape' : 'Plin';
+    final packageName = isYape
+        ? 'com.bcp.innovacxion.yapeapp'
+        : 'pe.com.interbank.mobilebanking';
+
+    final collector = widget.collector;
+    if (isYape &&
+        collector != null &&
+        collector.hasQr &&
+        collector.userId != null &&
+        collector.userId!.isNotEmpty) {
+      final provider = context.read<SplitVisionProvider>();
+      final qrBytes = await provider.fetchUserQrBytes(collector.userId!);
+      if (qrBytes != null && qrBytes.isNotEmpty) {
+        try {
+          final tempDir = await getTemporaryDirectory();
+          final file = File('${tempDir.path}/yape_qr_${collector.userId}.png');
+          await file.writeAsBytes(qrBytes, flush: true);
+          await Clipboard.setData(ClipboardData(text: amountText));
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Monto $amountText copiado. Abriendo Yape directo con el QR de ${collector.cleanName}...',
+                ),
+              ),
+            );
+          }
+          final shared = await _appLauncher.invokeMethod<bool>(
+            'shareImageToPackage',
+            {'package': packageName, 'path': file.path},
+          );
+          if (shared == true) return;
+        } catch (_) {}
+      }
+    }
 
     if (phone.isNotEmpty) {
       await Clipboard.setData(ClipboardData(text: phone));
@@ -121,10 +159,6 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
         ),
       );
     }
-
-    final packageName = isYape
-        ? 'com.bcp.innovacxion.yapeapp'
-        : 'pe.com.interbank.mobilebanking';
 
     var opened = false;
     try {
