@@ -242,6 +242,12 @@ class SplitParticipant {
 
   String get cleanName => cleanParticipantName(name);
 
+  bool isCurrentUser(String? currentUsername) {
+    final me = cleanParticipantName(currentUsername ?? '').trim().toLowerCase();
+    if (me.isNotEmpty) return cleanName.toLowerCase() == me;
+    return isHost;
+  }
+
   String displayName(String? currentUsername) =>
       participantDisplayName(name, currentUsername);
 

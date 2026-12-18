@@ -1394,7 +1394,15 @@ class _SimplifiedDebtsCard extends StatelessWidget {
                             ),
                             visualDensity: VisualDensity.compact,
                           ),
-                          child: Text(from.isPaid ? 'Ver' : 'Pagar'),
+                          child: Text(
+                            from.isPaid
+                                ? 'Ver'
+                                : from.isCurrentUser(currentUsername)
+                                    ? 'Pagar'
+                                    : to.isCurrentUser(currentUsername)
+                                        ? 'Cobrar'
+                                        : 'Registrar',
+                          ),
                         ),
                       ],
                     ),
@@ -1547,7 +1555,11 @@ class _ParticipantShareCard extends StatelessWidget {
                       onPressed: onRegisterPayment,
                       icon: AppIcon(rule.icon, size: 18),
                       label: Text(
-                        participant.isPaid ? 'Editar pago' : 'Registrar pago',
+                        participant.isPaid
+                            ? 'Editar pago'
+                            : participant.isCurrentUser(currentUsername)
+                                ? 'Pagar mi parte'
+                                : 'Registrar cobro',
                       ),
                     ),
                 ],

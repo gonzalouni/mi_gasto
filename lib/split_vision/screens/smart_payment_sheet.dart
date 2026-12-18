@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../utils/formatters.dart';
@@ -260,10 +261,6 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
     setState(() => _saving = true);
     final provider = context.read<SplitVisionProvider>();
 
-    if (_phoneCtrl.text.trim().isNotEmpty) {
-      await provider.setWalletPhone(_phoneCtrl.text.trim());
-    }
-
     if (_isPaid &&
         _ocrResult != null &&
         _ocrResult!.isSuccess &&
@@ -315,10 +312,30 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
     );
   }
 
+  void _sharePaymentReminder(String myWalletPhone) {
+    final appLabel = _selectedMethod == 'YAPE' ? 'Yape' : 'Plin';
+    final amountFormatted = formatMoney(widget.shareAmount, widget.currency);
+    final phonePart = myWalletPhone.trim().isNotEmpty
+        ? ' a mi $appLabel *${myWalletPhone.trim()}*'
+        : ' por $appLabel';
+    final text =
+        'Hola ${widget.participant.cleanName} 👋, te paso el resumen de *${widget.session.title}*: '
+        'tu parte es *$amountFormatted*$phonePart.';
+    SharePlus.instance.share(
+      ShareParams(
+        text: text,
+        subject: 'Cobro · ${widget.session.title}',
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final provider = context.watch<SplitVisionProvider>();
+    final isPayerMe =
+        widget.participant.isCurrentUser(provider.currentUsername);
     final rule = SplitPaymentRule.of(_selectedMethod);
     final isYape = _selectedMethod == 'YAPE';
     final walletColor = isYape
@@ -344,13 +361,17 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Pago de ${widget.participantLabel}',
+                        isPayerMe
+                            ? 'Pagar mi parte'
+                            : 'Cobro a ${widget.participant.cleanName}',
                         style: theme.textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       Text(
-                        widget.session.title,
+                        isPayerMe && widget.collector != null
+                            ? 'Para ${widget.collector!.cleanName} · ${widget.session.title}'
+                            : widget.session.title,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: scheme.onSurfaceVariant,
                         ),
@@ -396,8 +417,8 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
             ),
             const SizedBox(height: 14),
 
-            // Bloque 1: Pago P2P en 1 toque para Yape / Plin
-            if (_isDigitalWallet) ...[
+            // Bloque 1: Pago P2P en 1 toque (solo si YO soy quien debe pagar)
+            if (_isDigitalWallet && isPayerMe) ...[
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
@@ -487,6 +508,27 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
               const SizedBox(height: 14),
             ],
 
+            if (_isDigitalWallet && !isPayerMe) ...[
+              OutlinedButton.icon(
+                onPressed: _saving
+                    ? null
+                    : () => _sharePaymentReminder(provider.walletPhone),
+                icon: AppIcon('upload', size: 18, color: walletColor),
+                label: Text(
+                  'Enviar recordatorio de ${isYape ? 'Yape' : 'Plin'} a ${widget.participant.cleanName}',
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: walletColor,
+                  side: BorderSide(color: walletColor.withValues(alpha: 0.4)),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+
             // Bloque 2: Verificación automática por OCR de captura
             OutlinedButton.icon(
               onPressed: (_scanningVoucher || _saving) ? null : _scanVoucher,
@@ -500,7 +542,9 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
               label: Text(
                 _scanningVoucher
                     ? 'Verificando captura con OCR...'
-                    : 'Subir captura de pago (Verificación OCR)',
+                    : isPayerMe
+                        ? 'Subir mi captura de pago (Verificación OCR)'
+                        : 'Verificar captura recibida (OCR)',
               ),
               style: OutlinedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 12),
@@ -563,9 +607,9 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
                       ),
                     )
                   : const AppIcon('checkCircle', size: 20),
-              label: const Text(
-                'Guardar pago',
-                style: TextStyle(fontWeight: FontWeight.bold),
+              label: Text(
+                isPayerMe ? 'Guardar mi pago' : 'Confirmar cobro',
+                style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
           ],
