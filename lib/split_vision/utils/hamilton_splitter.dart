@@ -143,13 +143,9 @@ class HamiltonSplitter {
       }
     }
 
-    final totalSubtotalCents =
-        subtotalsCents.values.fold<int>(0, (a, b) => a + b);
-    final totalTipCents =
-        (totalSubtotalCents * (session.tipPercent / 100.0)).round();
-
-    final tipsByParticipant =
-        distributeProportionally(totalTipCents, subtotalsCents);
+    final tipsByParticipant = <String, int>{
+      for (final id in participantIds) id: 0,
+    };
 
     final shares = <String, ParticipantShare>{};
     for (final id in participantIds) {
@@ -218,12 +214,9 @@ class HamiltonSplitter {
       }
     }
 
-    final totalSubtotalCents =
-        paidSubtotalByPayer.values.fold<int>(0, (a, b) => a + b);
-    final totalTipCents =
-        (totalSubtotalCents * (session.tipPercent / 100.0)).round();
-    final tipByPayer =
-        distributeProportionally(totalTipCents, paidSubtotalByPayer);
+    final tipByPayer = <String, int>{
+      for (final id in participantIds) id: 0,
+    };
 
     final paidTotalByParticipant = <String, int>{};
     final netBalances = <String, int>{};

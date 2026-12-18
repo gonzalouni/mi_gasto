@@ -86,12 +86,6 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
               _SessionHeaderCard(
                 session: session,
                 currency: currency,
-                onTipChanged: session.isConfirmed
-                    ? null
-                    : (tip) => splitProvider.updateTip(
-                          sessionId: session.id,
-                          tipPercent: tip,
-                        ),
               ),
               const SizedBox(height: 12),
               SegmentedButton<String>(
@@ -105,7 +99,21 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                   ButtonSegment(
                     value: 'shares',
                     label: Text(
-                      'Cobros (${session.paidCount}/${session.participants.length})',
+                      () {
+                        final debtResult =
+                            HamiltonSplitter.simplifyGroupDebts(session);
+                        final debtors = session.participants
+                            .where(
+                              (p) => (debtResult.netBalanceCentsByParticipant[p.id] ?? 0) < 0,
+                            )
+                            .toList();
+                        if (debtors.isEmpty) {
+                          return 'Cobros (${session.paidCount}/${session.participants.length})';
+                        }
+                        final paidDebtors =
+                            debtors.where((p) => p.isPaid).length;
+                        return 'Cobros ($paidDebtors/${debtors.length})';
+                      }(),
                     ),
                     icon: const AppIcon('wallet'),
                   ),
@@ -210,46 +218,67 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
                   result: HamiltonSplitter.simplifyGroupDebts(session),
                   currency: currency,
                   currentUsername: currentUsername,
-                  onPayTransfer: (fromParticipant, amount) => _showPaymentDialog(
+                  onPayTransfer: (fromParticipant, toParticipant, amount) =>
+                      _showPaymentDialog(
                     context,
                     session,
                     fromParticipant,
                     amount,
                     currency,
+                    collector: toParticipant,
                   ),
                 ),
                 const SizedBox(height: 12),
                 for (final participant in session.participants)
-                  RepaintBoundary(
-                    key: ValueKey(participant.id),
-                    child: _ParticipantShareCard(
-                      session: session,
-                      participant: participant,
-                      currentUsername: currentUsername,
-                      share: shares[participant.id] ??
-                          ParticipantShare(
-                            participantId: participant.id,
-                            subtotalCents: 0,
-                            tipCents: 0,
-                            totalCents: 0,
-                            itemCount: 0,
+                  Builder(
+                    builder: (_) {
+                      final debtResult =
+                          HamiltonSplitter.simplifyGroupDebts(session);
+                      final netCents =
+                          debtResult.netBalanceCentsByParticipant[participant.id] ?? 0;
+                      SplitParticipant? collector;
+                      for (final t in debtResult.transfers) {
+                        if (t.fromParticipantId == participant.id) {
+                          collector = session.participants
+                              .where((p) => p.id == t.toParticipantId)
+                              .firstOrNull;
+                          break;
+                        }
+                      }
+                      return RepaintBoundary(
+                        key: ValueKey(participant.id),
+                        child: _ParticipantShareCard(
+                          session: session,
+                          participant: participant,
+                          currentUsername: currentUsername,
+                          netCents: netCents,
+                          share: shares[participant.id] ??
+                              ParticipantShare(
+                                participantId: participant.id,
+                                subtotalCents: 0,
+                                tipCents: 0,
+                                totalCents: 0,
+                                itemCount: 0,
+                              ),
+                          currency: currency,
+                          onRegisterPayment: () => _showPaymentDialog(
+                            context,
+                            session,
+                            participant,
+                            shares[participant.id]?.total ?? 0,
+                            currency,
+                            collector: collector,
                           ),
-                      currency: currency,
-                      onRegisterPayment: () => _showPaymentDialog(
-                        context,
-                        session,
-                        participant,
-                        shares[participant.id]?.total ?? 0,
-                        currency,
-                      ),
-                      onRecordInMiGasto: () => _showRecordInMiGastoDialog(
-                        context,
-                        session,
-                        participant,
-                        shares[participant.id]?.total ?? 0,
-                        currency,
-                      ),
-                    ),
+                          onRecordInMiGasto: () => _showRecordInMiGastoDialog(
+                            context,
+                            session,
+                            participant,
+                            shares[participant.id]?.total ?? 0,
+                            currency,
+                          ),
+                        ),
+                      );
+                    },
                   ),
               ],
             ],
@@ -345,10 +374,15 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
       )
       ..writeln('────────────────────');
 
+    final debtResult = HamiltonSplitter.simplifyGroupDebts(session);
     for (final p in session.participants) {
       final share = shares[p.id];
       final amount = formatMoney(share?.total ?? 0, currency);
-      final status = p.isPaid ? '✅ Pagado (${p.paymentMethod})' : '⏳ Pendiente';
+      final netCents = debtResult.netBalanceCentsByParticipant[p.id] ?? 0;
+      final isCreditorOrSettled = session.items.isNotEmpty && netCents >= 0;
+      final status = isCreditorOrSettled
+          ? (netCents > 0 ? '✅ Pagó la cuenta' : '✅ Al día')
+          : (p.isPaid ? '✅ Pagado (${p.paymentMethod})' : '⏳ Pendiente');
       buffer.writeln(
         '• *${p.displayName(currentUsername)}*: $amount — $status',
       );
@@ -356,10 +390,6 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
 
     buffer
       ..writeln('────────────────────')
-      ..writeln('Subtotal: ${formatMoney(session.subtotal, currency)}')
-      ..writeln(
-        'Propina (${session.tipPercent.toInt()}%): ${formatMoney(session.tipAmount, currency)}',
-      )
       ..writeln('*Total: ${formatMoney(session.total, currency)}*');
 
     SharePlus.instance.share(
@@ -719,8 +749,9 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
     SplitSession session,
     SplitParticipant participant,
     double shareAmount,
-    String currency,
-  ) {
+    String currency, {
+    SplitParticipant? collector,
+  }) {
     final currentUsername =
         context.read<SplitVisionProvider>().currentUsername;
     return showSmartPaymentSheet(
@@ -730,6 +761,7 @@ class _SplitSessionDetailScreenState extends State<SplitSessionDetailScreen> {
       participantLabel: participant.displayName(currentUsername),
       shareAmount: shareAmount,
       currency: currency,
+      collector: collector,
     );
   }
 
@@ -860,12 +892,10 @@ class _SessionHeaderCard extends StatelessWidget {
   const _SessionHeaderCard({
     required this.session,
     required this.currency,
-    this.onTipChanged,
   });
 
   final SplitSession session;
   final String currency;
-  final ValueChanged<double>? onTipChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -915,37 +945,10 @@ class _SessionHeaderCard extends StatelessWidget {
                   ),
             ),
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Subtotal: ${formatMoney(session.subtotal, currency)}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    'Propina (${session.tipPercent.toInt()}%): '
-                    '${formatMoney(session.tipAmount, currency)}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-              ],
+            Text(
+              'Total: ${formatMoney(session.total, currency)}',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
-            if (onTipChanged != null) ...[
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                children: [0.0, 5.0, 10.0, 15.0].map((tip) {
-                  final selected = session.tipPercent == tip;
-                  return ChoiceChip(
-                    label: Text('Propina ${tip.toInt()}%'),
-                    selected: selected,
-                    onSelected: (_) => onTipChanged!(tip),
-                  );
-                }).toList(),
-              ),
-            ],
           ],
         ),
       ),
@@ -1251,7 +1254,8 @@ class _SimplifiedDebtsCard extends StatelessWidget {
   final DebtSimplificationResult result;
   final String currency;
   final String? currentUsername;
-  final void Function(SplitParticipant from, double amount) onPayTransfer;
+  final void Function(SplitParticipant from, SplitParticipant to, double amount)
+      onPayTransfer;
 
   SplitParticipant? _findParticipant(String id) {
     for (final p in session.participants) {
@@ -1382,7 +1386,7 @@ class _SimplifiedDebtsCard extends StatelessWidget {
                         const SizedBox(width: 8),
                         FilledButton.tonal(
                           onPressed: () =>
-                              onPayTransfer(from, transfer.amount),
+                              onPayTransfer(from, to, transfer.amount),
                           style: FilledButton.styleFrom(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 12,
@@ -1409,6 +1413,7 @@ class _ParticipantShareCard extends StatelessWidget {
     required this.session,
     required this.participant,
     required this.currentUsername,
+    required this.netCents,
     required this.share,
     required this.currency,
     required this.onRegisterPayment,
@@ -1418,6 +1423,7 @@ class _ParticipantShareCard extends StatelessWidget {
   final SplitSession session;
   final SplitParticipant participant;
   final String? currentUsername;
+  final int netCents;
   final ParticipantShare share;
   final String currency;
   final VoidCallback onRegisterPayment;
@@ -1426,6 +1432,7 @@ class _ParticipantShareCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rule = SplitPaymentRule.of(participant.paymentMethod);
+    final isCreditorOrSettled = session.items.isNotEmpty && netCents >= 0;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -1462,8 +1469,7 @@ class _ParticipantShareCard extends StatelessWidget {
                                 ),
                       ),
                       Text(
-                        'Consumo: ${formatMoney(share.subtotal, currency)} + '
-                        'Propina: ${formatMoney(share.tip, currency)}',
+                        'Consumo: ${formatMoney(share.subtotal, currency)}',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
@@ -1484,19 +1490,21 @@ class _ParticipantShareCard extends StatelessWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: participant.isPaid
+                        color: (isCreditorOrSettled || participant.isPaid)
                             ? Colors.green.withValues(alpha: 0.15)
                             : Colors.orange.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        participant.isPaid
-                            ? 'Pagado (${rule.label})'
-                            : 'Pendiente',
+                        isCreditorOrSettled
+                            ? (netCents > 0 ? 'Pagó la cuenta' : 'Al día')
+                            : (participant.isPaid
+                                ? 'Pagado (${rule.label})'
+                                : 'Pendiente'),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
-                          color: participant.isPaid
+                          color: (isCreditorOrSettled || participant.isPaid)
                               ? Colors.green.shade700
                               : Colors.orange.shade800,
                         ),
@@ -1534,13 +1542,14 @@ class _ParticipantShareCard extends StatelessWidget {
                             : 'Guardar en MiGasto',
                       ),
                     ),
-                  FilledButton.tonalIcon(
-                    onPressed: onRegisterPayment,
-                    icon: AppIcon(rule.icon, size: 18),
-                    label: Text(
-                      participant.isPaid ? 'Editar pago' : 'Registrar pago',
+                  if (!isCreditorOrSettled)
+                    FilledButton.tonalIcon(
+                      onPressed: onRegisterPayment,
+                      icon: AppIcon(rule.icon, size: 18),
+                      label: Text(
+                        participant.isPaid ? 'Editar pago' : 'Registrar pago',
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),

@@ -167,5 +167,48 @@ void main() {
         5000,
       );
     });
+
+    test('Pagador no genera auto-cobro y propinas quedan en cero', () {
+      final session = SplitSession(
+        id: 's2',
+        title: 'Almuerzo',
+        merchant: '',
+        createdAt: DateTime(2026, 12, 18),
+        state: SplitReceiptState.extraido,
+        tipPercent: 10,
+        participants: const [
+          SplitParticipant(id: 'angel', name: 'Angel', colorValue: 0xFF2E7D32, isHost: true),
+          SplitParticipant(id: 'albert', name: 'Albert', colorValue: 0xFF64B5F6),
+          SplitParticipant(id: 'carlo', name: 'Carlo', colorValue: 0xFFFFB74D),
+        ],
+        items: const [
+          SplitItem(
+            id: 'i1',
+            name: 'Parrilla',
+            quantity: 1,
+            unitPrice: 90,
+            assignedParticipantIds: ['angel', 'albert', 'carlo'],
+            paidByParticipantId: 'angel',
+          ),
+        ],
+      );
+
+      expect(session.tipAmount, 0.0);
+      expect(session.total, 90.0);
+
+      final shares = HamiltonSplitter.calculateSessionShares(session);
+      expect(shares['angel']?.tipCents, 0);
+      expect(shares['angel']?.totalCents, 3000);
+
+      final simplified = HamiltonSplitter.simplifyGroupDebts(session);
+      expect(simplified.netBalanceCentsByParticipant['angel'], 6000);
+      expect(simplified.netBalanceCentsByParticipant['albert'], -3000);
+      expect(simplified.netBalanceCentsByParticipant['carlo'], -3000);
+      expect(
+        simplified.transfers.any((t) => t.fromParticipantId == 'angel'),
+        isFalse,
+      );
+      expect(simplified.transfers.length, 2);
+    });
   });
 }

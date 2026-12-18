@@ -48,6 +48,11 @@ class SplitVisionHomeScreen extends StatelessWidget {
             ),
             actions: [
               IconButton(
+                tooltip: 'Mi número Yape / Plin',
+                icon: const AppIcon('wallet'),
+                onPressed: () => _showWalletProfileDialog(context),
+              ),
+              IconButton(
                 tooltip: 'Unirme con código',
                 icon: const AppIcon('userAdd'),
                 onPressed: () => _showJoinByCodeDialog(context),
@@ -152,7 +157,16 @@ class SplitVisionHomeScreen extends StatelessWidget {
                               SplitSessionDetailScreen(sessionId: session.id),
                         ),
                       ),
-                      onDelete: () => splitProvider.deleteSession(session.id),
+                      onDelete: () async {
+                        final error =
+                            await splitProvider.deleteSession(session.id);
+                        if (!context.mounted) return;
+                        if (error != null) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(error)),
+                          );
+                        }
+                      },
                     ),
               ],
             ),
@@ -165,6 +179,70 @@ class SplitVisionHomeScreen extends StatelessWidget {
         );
       },
     );
+  }
+
+  Future<void> _showWalletProfileDialog(BuildContext context) async {
+    final provider = context.read<SplitVisionProvider>();
+    final phoneCtrl = TextEditingController(text: provider.walletPhone);
+    var saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Mi número Yape / Plin'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Guarda tu número para que tus amigos lo tengan listo al pagarte.',
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Número de celular',
+                  hintText: '999 888 777',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setDialogState(() => saving = true);
+                      await provider.setWalletPhone(phoneCtrl.text.trim());
+                      if (!dialogCtx.mounted) return;
+                      Navigator.of(dialogCtx).pop();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Número Yape / Plin guardado.'),
+                        ),
+                      );
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    phoneCtrl.dispose();
   }
 
   Future<void> _showServerConfigDialog(BuildContext context) async {

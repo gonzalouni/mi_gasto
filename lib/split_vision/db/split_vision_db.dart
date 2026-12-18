@@ -85,6 +85,10 @@ class SplitVisionDb {
     );
   }
 
+  Future<void> clearAllSessions() async {
+    await (await database).delete('split_sessions');
+  }
+
   Future<String?> getConfig(String key) async {
     final rows = await (await database).query(
       'split_config',

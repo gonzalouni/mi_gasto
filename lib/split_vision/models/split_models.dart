@@ -152,7 +152,20 @@ List<SplitParticipant> mergeSessionParticipants({
     final clean = cleanParticipantName(participant.name);
     if (clean.isEmpty) return;
     final key = clean.toLowerCase();
-    if (!seen.add(key)) return;
+    if (!seen.add(key)) {
+      final existingIdx = result.indexWhere(
+        (p) => cleanParticipantName(p.name).toLowerCase() == key,
+      );
+      if (existingIdx >= 0 &&
+          (result[existingIdx].phone == null ||
+              result[existingIdx].phone!.isEmpty) &&
+          participant.phone != null &&
+          participant.phone!.isNotEmpty) {
+        result[existingIdx] =
+            result[existingIdx].copyWith(phone: participant.phone);
+      }
+      return;
+    }
     result.add(clean == participant.name
         ? participant
         : participant.copyWith(name: clean));
@@ -208,6 +221,7 @@ class SplitParticipant {
     this.paymentMethod = 'YAPE',
     this.voucherRef = '',
     this.recordedInMiGasto = false,
+    this.phone,
   });
 
   final String id;
@@ -218,6 +232,7 @@ class SplitParticipant {
   final String paymentMethod;
   final String voucherRef;
   final bool recordedInMiGasto;
+  final String? phone;
 
   String get cleanName => cleanParticipantName(name);
 
@@ -233,6 +248,7 @@ class SplitParticipant {
     String? paymentMethod,
     String? voucherRef,
     bool? recordedInMiGasto,
+    String? phone,
   }) {
     return SplitParticipant(
       id: id ?? this.id,
@@ -243,6 +259,7 @@ class SplitParticipant {
       paymentMethod: paymentMethod ?? this.paymentMethod,
       voucherRef: voucherRef ?? this.voucherRef,
       recordedInMiGasto: recordedInMiGasto ?? this.recordedInMiGasto,
+      phone: phone ?? this.phone,
     );
   }
 
@@ -255,6 +272,7 @@ class SplitParticipant {
         'paymentMethod': paymentMethod,
         'voucherRef': voucherRef,
         'recordedInMiGasto': recordedInMiGasto,
+        if (phone != null && phone!.isNotEmpty) 'phone': phone,
       };
 
   factory SplitParticipant.fromMap(Map<String, dynamic> map) => SplitParticipant(
@@ -266,6 +284,7 @@ class SplitParticipant {
         paymentMethod: map['paymentMethod'] as String? ?? 'YAPE',
         voucherRef: map['voucherRef'] as String? ?? '',
         recordedInMiGasto: map['recordedInMiGasto'] as bool? ?? false,
+        phone: map['phone'] as String?,
       );
 }
 
@@ -357,9 +376,9 @@ class SplitSession {
   double get subtotal =>
       items.fold(0.0, (sum, item) => sum + item.totalPrice);
 
-  double get tipAmount => subtotal * (tipPercent / 100.0);
+  double get tipAmount => 0.0;
 
-  double get total => subtotal + tipAmount;
+  double get total => subtotal;
 
   bool get isConfirmed => state == SplitReceiptState.confirmado;
 

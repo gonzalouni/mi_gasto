@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../db/split_vision_db.dart';
 import '../models/split_models.dart';
 import '../services/split_api_client.dart';
+import '../utils/hamilton_splitter.dart';
 
 bool _sameParticipants(
   List<SplitParticipant> a,
@@ -72,17 +73,21 @@ class SplitVisionProvider extends ChangeNotifier {
     var pending = 0.0;
     for (final s in _sessions) {
       if (s.isConfirmed) continue;
-      final unpaidRatio = s.participants.isEmpty
-          ? 0.0
-          : s.participants.where((p) => !p.isPaid).length /
-              s.participants.length;
-      pending += s.total * unpaidRatio;
+      final simplified = HamiltonSplitter.simplifyGroupDebts(s);
+      final paidIds = s.participants
+          .where((p) => p.isPaid)
+          .map((p) => p.id)
+          .toSet();
+      for (final t in simplified.transfers) {
+        if (!paidIds.contains(t.fromParticipantId)) {
+          pending += t.amount;
+        }
+      }
     }
     return pending;
   }
 
   Future<void> load() async {
-    _sessions = await SplitVisionDb.instance.getSessions();
     final savedUrl = await SplitVisionDb.instance.getConfig(_serverUrlKey);
     _serverUrl = (savedUrl == null || savedUrl.trim().isEmpty)
         ? defaultCloudUrl
@@ -91,6 +96,9 @@ class SplitVisionProvider extends ChangeNotifier {
     _authSession = SplitAuthSession.fromJsonString(savedAuth);
     _walletPhone =
         await SplitVisionDb.instance.getConfig(_walletPhoneKey) ?? '';
+    _sessions = _authSession != null
+        ? await SplitVisionDb.instance.getSessions()
+        : [];
     _initialized = true;
     notifyListeners();
 
@@ -115,12 +123,20 @@ class SplitVisionProvider extends ChangeNotifier {
     if (!res.isSuccess || res.session == null) {
       return res.error ?? 'No se pudo iniciar sesión.';
     }
+    _sessions = [];
+    _cloudEvents = [];
+    _invitations = [];
+    _eventJoinCodes.clear();
+    await SplitVisionDb.instance.clearAllSessions();
+
     _authSession = res.session;
+    _walletPhone = res.session!.phone ?? '';
     _serverConnected = true;
     await SplitVisionDb.instance.setConfig(
       _authSessionKey,
       jsonEncode(res.session!.toJson()),
     );
+    await SplitVisionDb.instance.setConfig(_walletPhoneKey, _walletPhone);
     notifyListeners();
     await refreshCloudGroups();
     return null;
@@ -142,12 +158,20 @@ class SplitVisionProvider extends ChangeNotifier {
     if (!res.isSuccess || res.session == null) {
       return res.error ?? 'No se pudo crear la cuenta.';
     }
+    _sessions = [];
+    _cloudEvents = [];
+    _invitations = [];
+    _eventJoinCodes.clear();
+    await SplitVisionDb.instance.clearAllSessions();
+
     _authSession = res.session;
+    _walletPhone = res.session!.phone ?? phone.trim();
     _serverConnected = true;
     await SplitVisionDb.instance.setConfig(
       _authSessionKey,
       jsonEncode(res.session!.toJson()),
     );
+    await SplitVisionDb.instance.setConfig(_walletPhoneKey, _walletPhone);
     notifyListeners();
     await refreshCloudGroups();
     return null;
@@ -156,9 +180,14 @@ class SplitVisionProvider extends ChangeNotifier {
   Future<void> logout() async {
     final current = _authSession;
     _authSession = null;
+    _sessions = [];
     _cloudEvents = [];
     _invitations = [];
+    _eventJoinCodes.clear();
+    _walletPhone = '';
+    await SplitVisionDb.instance.clearAllSessions();
     await SplitVisionDb.instance.setConfig(_authSessionKey, '');
+    await SplitVisionDb.instance.setConfig(_walletPhoneKey, '');
     notifyListeners();
     if (current != null && _serverUrl.isNotEmpty) {
       await SplitApiClient.instance.logout(
@@ -190,13 +219,43 @@ class SplitVisionProvider extends ChangeNotifier {
 
       // Sincronizar grupos de Postgres + sus ítems/boletas guardados en mobile_rooms
       var changed = false;
+      final cloudIds = _cloudEvents.map((e) => e.id).toSet();
       final updatedList = List<SplitSession>.from(_sessions);
+
+      // Eliminar sesiones locales que ya no existen en el usuario autenticado
+      for (final local in _sessions) {
+        if (!cloudIds.contains(local.id)) {
+          updatedList.removeWhere((s) => s.id == local.id);
+          await SplitVisionDb.instance.deleteSession(local.id);
+          changed = true;
+        }
+      }
 
       for (final ev in _cloudEvents) {
         final remote = await SplitApiClient.instance.fetchSharedSession(
           rawBaseUrl: _serverUrl,
           code: ev.id,
         );
+        final detailParticipants = ev.participantDetails
+            .asMap()
+            .entries
+            .map(
+              (entry) {
+                final info = entry.value;
+                final isMe =
+                    info.username.toLowerCase() == auth.username.toLowerCase();
+                return SplitParticipant(
+                  id: isMe ? 'p_host' : 'p_${ev.id}_${entry.key}',
+                  name: info.username,
+                  colorValue:
+                      participantPalette[entry.key % participantPalette.length],
+                  isHost: isMe,
+                  phone: info.phone,
+                );
+              },
+            )
+            .toList();
+
         final idx = updatedList.indexWhere((s) => s.id == ev.id);
 
         if (idx < 0) {
@@ -204,6 +263,7 @@ class SplitVisionProvider extends ChangeNotifier {
           if (remote != null) {
             final mergedParticipants = mergeSessionParticipants(
               base: remote.participants,
+              extraParticipants: detailParticipants,
               extraNames: ev.participants,
               currentUsername: auth.username,
               newId: () => const Uuid().v4(),
@@ -215,6 +275,11 @@ class SplitVisionProvider extends ChangeNotifier {
           } else {
             final participants = <SplitParticipant>[];
             final seen = <String>{};
+            for (final dp in detailParticipants) {
+              if (seen.add(dp.cleanName.toLowerCase())) {
+                participants.add(dp);
+              }
+            }
             final names =
                 ev.participants.isEmpty ? [auth.username] : ev.participants;
             for (var i = 0; i < names.length; i++) {
@@ -262,7 +327,10 @@ class SplitVisionProvider extends ChangeNotifier {
           if (adoptRemoteItems) {
             final mergedParticipants = mergeSessionParticipants(
               base: remote.participants,
-              extraParticipants: current.participants,
+              extraParticipants: [
+                ...current.participants,
+                ...detailParticipants,
+              ],
               extraNames: ev.participants,
               currentUsername: auth.username,
               newId: () => const Uuid().v4(),
@@ -275,7 +343,10 @@ class SplitVisionProvider extends ChangeNotifier {
           } else {
             final mergedParticipants = mergeSessionParticipants(
               base: current.participants,
-              extraParticipants: remote?.participants ?? const [],
+              extraParticipants: [
+                ...(remote?.participants ?? const []),
+                ...detailParticipants,
+              ],
               extraNames: ev.participants,
               currentUsername: auth.username,
               newId: () => const Uuid().v4(),
@@ -387,10 +458,34 @@ class SplitVisionProvider extends ChangeNotifier {
     );
   }
 
-  Future<void> setWalletPhone(String phone) async {
-    _walletPhone = phone.trim();
+  Future<String?> setWalletPhone(String phone) async {
+    final cleaned = phone.trim();
+    _walletPhone = cleaned;
     await SplitVisionDb.instance.setConfig(_walletPhoneKey, _walletPhone);
+    if (_authSession != null && hasServerConfigured) {
+      final err = await SplitApiClient.instance.updateProfilePhone(
+        rawBaseUrl: _serverUrl,
+        auth: _authSession!,
+        phone: cleaned,
+      );
+      if (err != null) {
+        notifyListeners();
+        return err;
+      }
+      _authSession = SplitAuthSession(
+        username: _authSession!.username,
+        sid: _authSession!.sid,
+        csrf: _authSession!.csrf,
+        dni: _authSession!.dni,
+        phone: cleaned,
+      );
+      await SplitVisionDb.instance.setConfig(
+        _authSessionKey,
+        jsonEncode(_authSession!.toJson()),
+      );
+    }
     notifyListeners();
+    return null;
   }
 
   Future<VoucherOcrResult> scanPaymentVoucher(
@@ -549,10 +644,22 @@ class SplitVisionProvider extends ChangeNotifier {
     });
   }
 
-  Future<void> deleteSession(String id) async {
+  Future<String?> deleteSession(String id) async {
+    if (_authSession != null && hasServerConfigured) {
+      final err = await SplitApiClient.instance.deleteEvent(
+        rawBaseUrl: _serverUrl,
+        auth: _authSession!,
+        eventId: id,
+      );
+      if (err != null) {
+        return err;
+      }
+    }
     _sessions = _sessions.where((s) => s.id != id).toList();
+    _eventJoinCodes.remove(id);
     notifyListeners();
-    _enqueueWrite(() => SplitVisionDb.instance.deleteSession(id));
+    await SplitVisionDb.instance.deleteSession(id);
+    return null;
   }
 
   void _enqueueWrite(Future<void> Function() task) {

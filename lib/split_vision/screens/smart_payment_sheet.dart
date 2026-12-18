@@ -17,6 +17,7 @@ Future<void> showSmartPaymentSheet({
   required String participantLabel,
   required double shareAmount,
   required String currency,
+  SplitParticipant? collector,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -29,6 +30,7 @@ Future<void> showSmartPaymentSheet({
       participantLabel: participantLabel,
       shareAmount: shareAmount,
       currency: currency,
+      collector: collector,
     ),
   );
 }
@@ -40,6 +42,7 @@ class _SmartPaymentSheet extends StatefulWidget {
     required this.participantLabel,
     required this.shareAmount,
     required this.currency,
+    this.collector,
   });
 
   final SplitSession session;
@@ -47,12 +50,14 @@ class _SmartPaymentSheet extends StatefulWidget {
   final String participantLabel;
   final double shareAmount;
   final String currency;
+  final SplitParticipant? collector;
 
   @override
   State<_SmartPaymentSheet> createState() => _SmartPaymentSheetState();
 }
 
 class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
+  static const _appLauncher = MethodChannel('com.example.mi_gasto/app_launcher');
   late String _selectedMethod;
   late bool _isPaid;
   late final TextEditingController _voucherCtrl;
@@ -68,7 +73,10 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
     _selectedMethod = widget.participant.paymentMethod;
     _isPaid = widget.participant.isPaid;
     _voucherCtrl = TextEditingController(text: widget.participant.voucherRef);
-    final savedPhone = context.read<SplitVisionProvider>().walletPhone;
+    final collectorPhone = widget.collector?.phone?.trim() ?? '';
+    final savedPhone = collectorPhone.isNotEmpty
+        ? collectorPhone
+        : context.read<SplitVisionProvider>().walletPhone;
     _phoneCtrl = TextEditingController(text: savedPhone);
   }
 
@@ -93,47 +101,62 @@ class _SmartPaymentSheetState extends State<_SmartPaymentSheet> {
   Future<void> _launchWalletApp() async {
     final amountText = widget.shareAmount.toStringAsFixed(2);
     final phone = _phoneCtrl.text.trim();
+    final isYape = _selectedMethod == 'YAPE';
+    final appLabel = isYape ? 'Yape' : 'Plin';
+
     if (phone.isNotEmpty) {
-      await context.read<SplitVisionProvider>().setWalletPhone(phone);
       await Clipboard.setData(ClipboardData(text: phone));
     } else {
       await Clipboard.setData(ClipboardData(text: amountText));
     }
 
-    final isYape = _selectedMethod == 'YAPE';
-    final primaryUri = Uri.parse(isYape ? 'yape://' : 'plin://');
-    final storeUri = Uri.parse(
-      isYape
-          ? 'https://play.google.com/store/apps/details?id=com.bcp.innovacxion.yapeapp'
-          : 'https://play.google.com/store/apps/details?id=pe.com.interbank.mobilebanking',
-    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            phone.isNotEmpty
+                ? 'Número $phone copiado, listo para pegar en $appLabel (Monto: ${formatMoney(widget.shareAmount, widget.currency)})'
+                : 'Monto $amountText copiado, listo para pegar en $appLabel.',
+          ),
+        ),
+      );
+    }
+
+    final packageName = isYape
+        ? 'com.bcp.innovacxion.yapeapp'
+        : 'pe.com.interbank.mobilebanking';
 
     var opened = false;
     try {
-      opened = await launchUrl(
-        primaryUri,
-        mode: LaunchMode.externalApplication,
+      final launched = await _appLauncher.invokeMethod<bool>(
+        'launchPackage',
+        {'package': packageName},
       );
+      opened = launched == true;
     } catch (_) {
       opened = false;
     }
 
     if (!opened) {
+      final primaryUri = Uri.parse(isYape ? 'yape://' : 'plin://');
+      try {
+        opened = await launchUrl(
+          primaryUri,
+          mode: LaunchMode.externalApplication,
+        );
+      } catch (_) {
+        opened = false;
+      }
+    }
+
+    if (!opened) {
+      final storeUri = Uri.parse(
+        'https://play.google.com/store/apps/details?id=$packageName',
+      );
       try {
         await launchUrl(storeUri, mode: LaunchMode.externalApplication);
       } catch (_) {}
     }
-
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          phone.isNotEmpty
-              ? 'Número $phone copiado. Monto a transferir: ${formatMoney(widget.shareAmount, widget.currency)}'
-              : 'Monto $amountText copiado al portapapeles.',
-        ),
-      ),
-    );
   }
 
   Future<void> _scanVoucher() async {

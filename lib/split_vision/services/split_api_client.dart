@@ -105,12 +105,23 @@ class SplitAuthResult {
   bool get isSuccess => session != null && error == null;
 }
 
+class CloudParticipantInfo {
+  const CloudParticipantInfo({
+    required this.username,
+    this.phone,
+  });
+
+  final String username;
+  final String? phone;
+}
+
 class CloudEventSummary {
   const CloudEventSummary({
     required this.id,
     required this.name,
     required this.createdAt,
     required this.participants,
+    required this.participantDetails,
     required this.netCents,
     this.joinCode,
   });
@@ -119,27 +130,60 @@ class CloudEventSummary {
   final String name;
   final DateTime createdAt;
   final List<String> participants;
+  final List<CloudParticipantInfo> participantDetails;
   final int netCents;
   final String? joinCode;
 
   factory CloudEventSummary.fromJson(Map<String, dynamic> json) {
-    final rawParticipants = json['participants'];
+    final details = <CloudParticipantInfo>[];
     final list = <String>[];
-    if (rawParticipants is List) {
-      for (final p in rawParticipants) {
-        if (p is String && p.trim().isNotEmpty) {
-          list.add(p.trim());
-        } else if (p is Map && p['username'] is String) {
-          list.add((p['username'] as String).trim());
+
+    final rawDetails = json['participantDetails'];
+    if (rawDetails is List) {
+      for (final p in rawDetails) {
+        if (p is Map && p['username'] is String) {
+          final uname = (p['username'] as String).trim();
+          if (uname.isNotEmpty) {
+            list.add(uname);
+            details.add(
+              CloudParticipantInfo(
+                username: uname,
+                phone: (p['phone'] as String?)?.trim(),
+              ),
+            );
+          }
         }
       }
     }
+
+    if (list.isEmpty) {
+      final rawParticipants = json['participants'];
+      if (rawParticipants is List) {
+        for (final p in rawParticipants) {
+          if (p is String && p.trim().isNotEmpty) {
+            list.add(p.trim());
+            details.add(CloudParticipantInfo(username: p.trim()));
+          } else if (p is Map && p['username'] is String) {
+            final uname = (p['username'] as String).trim();
+            list.add(uname);
+            details.add(
+              CloudParticipantInfo(
+                username: uname,
+                phone: (p['phone'] as String?)?.trim(),
+              ),
+            );
+          }
+        }
+      }
+    }
+
     return CloudEventSummary(
       id: (json['id'] ?? '').toString(),
       name: (json['name'] ?? 'Grupo').toString(),
       createdAt: DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
           DateTime.now(),
       participants: list,
+      participantDetails: details,
       netCents: (json['netCents'] as num?)?.toInt() ?? 0,
       joinCode: json['joinCode']?.toString(),
     );
@@ -476,6 +520,7 @@ class SplitApiClient {
             dni: RegExp(r'^\d{8}$').hasMatch(identifier.trim())
                 ? identifier.trim()
                 : null,
+            phone: (decoded['phone'] as String?)?.trim(),
           ),
         );
       }
@@ -566,6 +611,59 @@ class SplitApiClient {
       _attachAuthHeaders(req, auth);
       await req.close().timeout(_timeout);
     } catch (_) {
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<String?> deleteEvent({
+    required String rawBaseUrl,
+    required SplitAuthSession auth,
+    required String eventId,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty) return 'Servidor no configurado.';
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final req = await client
+          .deleteUrl(Uri.parse('$baseUrl/api/events/$eventId'))
+          .timeout(_timeout);
+      _attachAuthHeaders(req, auth);
+      final res = await req.close().timeout(_timeout);
+      if (res.statusCode >= 200 && res.statusCode < 300) return null;
+      if (res.statusCode == 404) return null;
+      final body = await res.transform(utf8.decoder).join();
+      return _extractErrorMessage(body, res.statusCode);
+    } on SocketException {
+      return 'Sin conexión al servidor para eliminar la cuenta.';
+    } catch (_) {
+      return 'No se pudo eliminar la cuenta en el servidor.';
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<String?> updateProfilePhone({
+    required String rawBaseUrl,
+    required SplitAuthSession auth,
+    required String phone,
+  }) async {
+    final baseUrl = _normalize(rawBaseUrl);
+    if (baseUrl.isEmpty) return 'Servidor no configurado.';
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final req = await client
+          .patchUrl(Uri.parse('$baseUrl/api/auth/profile'))
+          .timeout(_timeout);
+      req.headers.contentType = ContentType.json;
+      _attachAuthHeaders(req, auth);
+      req.write(jsonEncode({'phone': phone.trim()}));
+      final res = await req.close().timeout(_timeout);
+      if (res.statusCode >= 200 && res.statusCode < 300) return null;
+      final body = await res.transform(utf8.decoder).join();
+      return _extractErrorMessage(body, res.statusCode);
+    } catch (_) {
+      return 'No se pudo actualizar el teléfono en el servidor.';
     } finally {
       client.close(force: true);
     }
